@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"net"
+	"sync"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -15,6 +16,13 @@ import (
 
 var _ buf.Writer = (*connection)(nil)
 
+var (
+	// websocketPingInterval is the interval between WebSocket ping frames.
+	// Pings keep idle connections alive through CDN/reverse-proxy timeouts.
+	websocketPingInterval = 30 * time.Second
+	websocketPingTimeout  = 10 * time.Second
+)
+
 // connection is a wrapper for net.Conn over WebSocket connection.
 type connection struct {
 	conn       *websocket.Conn
@@ -25,6 +33,12 @@ type connection struct {
 	delayedDialFinish context.Context
 	finishedDial      context.CancelFunc
 	dialer            DelayedDialer
+
+	heartbeatOnce     sync.Once
+	closeOnce         sync.Once
+	closed            chan struct{}
+	heartbeatInterval time.Duration
+	heartbeatTimeout  time.Duration
 }
 
 type DelayedDialer interface {
@@ -32,18 +46,28 @@ type DelayedDialer interface {
 }
 
 func newConnection(conn *websocket.Conn, remoteAddr net.Addr) *connection {
-	return &connection{
-		conn:       conn,
-		remoteAddr: remoteAddr,
+	c := &connection{
+		conn:              conn,
+		remoteAddr:        remoteAddr,
+		closed:            make(chan struct{}),
+		heartbeatInterval: websocketPingInterval,
+		heartbeatTimeout:  websocketPingTimeout,
 	}
+	c.startHeartbeat()
+	return c
 }
 
 func newConnectionWithEarlyData(conn *websocket.Conn, remoteAddr net.Addr, earlyData io.Reader) *connection {
-	return &connection{
-		conn:       conn,
-		remoteAddr: remoteAddr,
-		reader:     earlyData,
+	c := &connection{
+		conn:              conn,
+		remoteAddr:        remoteAddr,
+		reader:            earlyData,
+		closed:            make(chan struct{}),
+		heartbeatInterval: websocketPingInterval,
+		heartbeatTimeout:  websocketPingTimeout,
 	}
+	c.startHeartbeat()
+	return c
 }
 
 func newConnectionWithDelayedDial(dialer DelayedDialer) *connection {
@@ -53,6 +77,9 @@ func newConnectionWithDelayedDial(dialer DelayedDialer) *connection {
 		delayedDialFinish: delayedDialContext,
 		finishedDial:      cancelFunc,
 		dialer:            dialer,
+		closed:            make(chan struct{}),
+		heartbeatInterval: websocketPingInterval,
+		heartbeatTimeout:  websocketPingTimeout,
 	}
 }
 
@@ -120,6 +147,7 @@ func (c *connection) Write(b []byte) (int, error) {
 		}
 		c.remoteAddr = c.conn.RemoteAddr()
 		c.shouldWait = false
+		c.startHeartbeat()
 		return len(b), nil
 	}
 	if err := c.conn.WriteMessage(websocket.BinaryMessage, b); err != nil {
@@ -161,7 +189,40 @@ func (c *connection) WriteMultiBuffer(mb buf.MultiBuffer) error {
 	return err
 }
 
+func (c *connection) startHeartbeat() {
+	if c.conn == nil {
+		return
+	}
+	interval := c.heartbeatInterval
+	if interval <= 0 {
+		interval = websocketPingInterval
+	}
+	timeout := c.heartbeatTimeout
+	if timeout <= 0 {
+		timeout = websocketPingTimeout
+	}
+	c.heartbeatOnce.Do(func() {
+		go func() {
+			ticker := time.NewTicker(interval)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-c.closed:
+					return
+				case <-ticker.C:
+					// WriteControl is safe to call concurrently with data writes.
+					// If the write path is busy, skip this tick and retry later.
+					_ = c.conn.WriteControl(websocket.PingMessage, nil, time.Now().Add(timeout))
+				}
+			}
+		}()
+	})
+}
+
 func (c *connection) Close() error {
+	c.closeOnce.Do(func() {
+		close(c.closed)
+	})
 	if c.shouldWait {
 		<-c.delayedDialFinish.Done()
 		if c.conn == nil {
