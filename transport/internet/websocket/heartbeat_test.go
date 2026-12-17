@@ -45,6 +45,7 @@ func TestConnectionSendsIdlePing(t *testing.T) {
 		closed:            make(chan struct{}),
 		heartbeatInterval: 20 * time.Millisecond,
 		heartbeatTimeout:  time.Second,
+		heartbeatIdle:     time.Millisecond,
 	}
 	c.startHeartbeat()
 	defer c.Close()

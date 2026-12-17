@@ -5,6 +5,7 @@ import (
 	"io"
 	"net"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -21,6 +22,9 @@ var (
 	// Pings keep idle connections alive through CDN/reverse-proxy timeouts.
 	websocketPingInterval = 30 * time.Second
 	websocketPingTimeout  = 10 * time.Second
+	// Connections with recent traffic skip the heartbeat; an idle connection
+	// is pinged within one interval after it crosses this threshold.
+	websocketPingIdle = 20 * time.Second
 )
 
 // connection is a wrapper for net.Conn over WebSocket connection.
@@ -39,6 +43,8 @@ type connection struct {
 	closed            chan struct{}
 	heartbeatInterval time.Duration
 	heartbeatTimeout  time.Duration
+	heartbeatIdle     time.Duration
+	lastActivity      atomic.Int64
 }
 
 type DelayedDialer interface {
@@ -52,7 +58,9 @@ func newConnection(conn *websocket.Conn, remoteAddr net.Addr) *connection {
 		closed:            make(chan struct{}),
 		heartbeatInterval: websocketPingInterval,
 		heartbeatTimeout:  websocketPingTimeout,
+		heartbeatIdle:     websocketPingIdle,
 	}
+	c.markActivity()
 	c.startHeartbeat()
 	return c
 }
@@ -65,14 +73,16 @@ func newConnectionWithEarlyData(conn *websocket.Conn, remoteAddr net.Addr, early
 		closed:            make(chan struct{}),
 		heartbeatInterval: websocketPingInterval,
 		heartbeatTimeout:  websocketPingTimeout,
+		heartbeatIdle:     websocketPingIdle,
 	}
+	c.markActivity()
 	c.startHeartbeat()
 	return c
 }
 
 func newConnectionWithDelayedDial(dialer DelayedDialer) *connection {
 	delayedDialContext, cancelFunc := context.WithCancel(context.Background())
-	return &connection{
+	c := &connection{
 		shouldWait:        true,
 		delayedDialFinish: delayedDialContext,
 		finishedDial:      cancelFunc,
@@ -80,7 +90,10 @@ func newConnectionWithDelayedDial(dialer DelayedDialer) *connection {
 		closed:            make(chan struct{}),
 		heartbeatInterval: websocketPingInterval,
 		heartbeatTimeout:  websocketPingTimeout,
+		heartbeatIdle:     websocketPingIdle,
 	}
+	c.markActivity()
+	return c
 }
 
 func newRelayedConnectionWithDelayedDial(dialer DelayedDialerForwarded) *connectionForwarder {
@@ -109,6 +122,9 @@ func (c *connection) Read(b []byte) (int, error) {
 		}
 
 		nBytes, err := reader.Read(b)
+		if nBytes > 0 {
+			c.markActivity()
+		}
 		if errors.Cause(err) == io.EOF {
 			c.reader = nil
 			continue
@@ -138,6 +154,7 @@ func (c *connection) getReader() (io.Reader, error) {
 
 // Write implements io.Writer.
 func (c *connection) Write(b []byte) (int, error) {
+	c.markActivity()
 	if c.shouldWait {
 		var err error
 		c.conn, err = c.dialer.Dial(b)
@@ -147,6 +164,7 @@ func (c *connection) Write(b []byte) (int, error) {
 		}
 		c.remoteAddr = c.conn.RemoteAddr()
 		c.shouldWait = false
+		c.markActivity()
 		c.startHeartbeat()
 		return len(b), nil
 	}
@@ -156,7 +174,16 @@ func (c *connection) Write(b []byte) (int, error) {
 	return len(b), nil
 }
 
+func (c *connection) markActivity() {
+	c.lastActivity.Store(time.Now().UnixNano())
+}
+
+func (c *connection) idleFor() time.Duration {
+	return time.Since(time.Unix(0, c.lastActivity.Load()))
+}
+
 func (c *connection) WriteMultiBuffer(mb buf.MultiBuffer) error {
+	c.markActivity()
 	mb = buf.Compact(mb)
 	if c.shouldWait {
 		// Delayed dial: the first Write performs the dial and carries the first
@@ -201,6 +228,10 @@ func (c *connection) startHeartbeat() {
 	if timeout <= 0 {
 		timeout = websocketPingTimeout
 	}
+	idle := c.heartbeatIdle
+	if idle <= 0 {
+		idle = websocketPingIdle
+	}
 	c.heartbeatOnce.Do(func() {
 		go func() {
 			ticker := time.NewTicker(interval)
@@ -210,9 +241,14 @@ func (c *connection) startHeartbeat() {
 				case <-c.closed:
 					return
 				case <-ticker.C:
+					if c.idleFor() < idle {
+						continue
+					}
 					// WriteControl is safe to call concurrently with data writes.
 					// If the write path is busy, skip this tick and retry later.
-					_ = c.conn.WriteControl(websocket.PingMessage, nil, time.Now().Add(timeout))
+					if err := c.conn.WriteControl(websocket.PingMessage, nil, time.Now().Add(timeout)); err == nil {
+						c.markActivity()
+					}
 				}
 			}
 		}()
