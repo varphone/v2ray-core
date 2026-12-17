@@ -42,8 +42,8 @@ func dialWebsocket(ctx context.Context, dest net.Destination, streamSettings *in
 		NetDial: func(network, addr string) (net.Conn, error) {
 			return internet.DialSystem(ctx, dest, streamSettings.SocketSettings)
 		},
-		ReadBufferSize:   4 * 1024,
-		WriteBufferSize:  4 * 1024,
+		ReadBufferSize:   defaultBufferSize,
+		WriteBufferSize:  defaultBufferSize,
 		HandshakeTimeout: time.Second * 8,
 	}
 

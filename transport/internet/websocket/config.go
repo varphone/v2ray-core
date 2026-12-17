@@ -7,7 +7,14 @@ import (
 	"github.com/v2fly/v2ray-core/v5/transport/internet"
 )
 
-const protocolName = "websocket"
+const (
+	protocolName = "websocket"
+	// defaultBufferSize is the WebSocket read/write buffer size. 4KB was overly
+	// small for the 2KB buf streams used by v2ray and caused extra framing and
+	// copies. 16KB is large enough to hold a full mux frame in one WebSocket
+	// message without significantly increasing per-connection memory.
+	defaultBufferSize = 16 * 1024
+)
 
 func (c *Config) GetNormalizedPath() string {
 	path := c.Path

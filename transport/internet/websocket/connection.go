@@ -130,7 +130,33 @@ func (c *connection) Write(b []byte) (int, error) {
 
 func (c *connection) WriteMultiBuffer(mb buf.MultiBuffer) error {
 	mb = buf.Compact(mb)
-	mb, err := buf.WriteMultiBuffer(c, mb)
+	if c.shouldWait {
+		// Delayed dial: the first Write performs the dial and carries the first
+		// buffer as early data, so keep the original per-buffer path here.
+		mb, err := buf.WriteMultiBuffer(c, mb)
+		buf.ReleaseMulti(mb)
+		return err
+	}
+	if len(mb) == 0 {
+		return nil
+	}
+
+	// Write all buffers as a single WebSocket message instead of one message
+	// per 2KB buffer. WebSocket message boundaries are transparent to the
+	// v2ray stream, so this only reduces framing and syscall overhead.
+	w, err := c.conn.NextWriter(websocket.BinaryMessage)
+	if err != nil {
+		buf.ReleaseMulti(mb)
+		return err
+	}
+	for _, b := range mb {
+		if _, err := w.Write(b.Bytes()); err != nil {
+			_ = w.Close()
+			buf.ReleaseMulti(mb)
+			return err
+		}
+	}
+	err = w.Close()
 	buf.ReleaseMulti(mb)
 	return err
 }
