@@ -16,6 +16,7 @@ type Writer struct {
 	followup     bool
 	hasError     bool
 	transferType protocol.TransferType
+	flowControl  *sessionFlow
 }
 
 func NewWriter(id uint16, dest net.Destination, writer buf.Writer, transferType protocol.TransferType) *Writer {
@@ -82,6 +83,11 @@ func writeMetaWithFrame(writer buf.Writer, meta FrameMetadata, data buf.MultiBuf
 }
 
 func (w *Writer) writeData(mb buf.MultiBuffer) error {
+	if w.flowControl != nil {
+		if err := w.flowControl.waitForSend(int64(mb.Len())); err != nil {
+			return err
+		}
+	}
 	meta := w.getNextFrameMeta()
 	meta.Option.Set(OptionData)
 

@@ -117,20 +117,22 @@ func (m *SessionManager) CloseIfNoSession() bool {
 
 func (m *SessionManager) Close() error {
 	m.Lock()
-	defer m.Unlock()
-
 	if m.closed {
+		m.Unlock()
 		return nil
 	}
 
 	m.closed = true
-
+	sessions := make([]*Session, 0, len(m.sessions))
 	for _, s := range m.sessions {
-		common.Close(s.input)
-		common.Close(s.output)
+		sessions = append(sessions, s)
 	}
-
 	m.sessions = nil
+	m.Unlock()
+
+	for _, s := range sessions {
+		_ = s.Close()
+	}
 	return nil
 }
 
@@ -141,13 +143,19 @@ type Session struct {
 	parent       *SessionManager
 	ID           uint16
 	transferType protocol.TransferType
+	flow         *sessionFlow
 }
 
 // Close closes all resources associated with this session.
 func (s *Session) Close() error {
+	if s.flow != nil {
+		s.flow.forceClose()
+	}
 	common.Close(s.output)
-	common.Close(s.input)
-	s.parent.Remove(s.ID)
+	common.Interrupt(s.input)
+	if s.parent != nil {
+		s.parent.Remove(s.ID)
+	}
 	return nil
 }
 

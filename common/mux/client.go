@@ -253,27 +253,47 @@ func writeFirstPayload(reader buf.Reader, writer *Writer) error {
 
 func fetchInput(ctx context.Context, s *Session, output buf.Writer) {
 	dest := session.OutboundFromContext(ctx).Target
-	transferType := protocol.TransferTypeStream
-	if dest.Network == net.Network_UDP {
-		transferType = protocol.TransferTypePacket
-	}
-	s.transferType = transferType
-	writer := NewWriter(s.ID, dest, output, transferType)
-	defer s.Close()
-	defer writer.Close()
+	writer := NewWriter(s.ID, dest, output, s.transferType)
+	writer.flowControl = s.flow
+	failed := false
+	defer func() {
+		_ = writer.Close()
+		if failed {
+			_ = s.Close()
+		} else {
+			s.CloseGracefully()
+		}
+	}()
 
 	newError("dispatching request to ", dest).WriteToLog(session.ExportIDToError(ctx))
 	if err := writeFirstPayload(s.input, writer); err != nil {
+		if s.flow != nil && s.flow.isClosing() {
+			return
+		}
 		newError("failed to write first payload").Base(err).WriteToLog(session.ExportIDToError(ctx))
 		writer.hasError = true
 		common.Interrupt(s.input)
+		failed = true
+		return
+	}
+	if err := s.sendInitialWindow(); err != nil {
+		if s.flow != nil && s.flow.isClosing() {
+			return
+		}
+		newError("failed to send window update").Base(err).WriteToLog(session.ExportIDToError(ctx))
+		writer.hasError = true
+		failed = true
 		return
 	}
 
 	if err := buf.Copy(s.input, writer); err != nil {
+		if s.flow != nil && s.flow.isClosing() {
+			return
+		}
 		newError("failed to fetch all input").Base(err).WriteToLog(session.ExportIDToError(ctx))
 		writer.hasError = true
 		common.Interrupt(s.input)
+		failed = true
 		return
 	}
 }
@@ -310,6 +330,11 @@ func (m *ClientWorker) Dispatch(ctx context.Context, link *transport.Link) bool 
 	}
 	s.input = link.Reader
 	s.output = link.Writer
+	s.transferType = protocol.TransferTypeStream
+	if outbound := session.OutboundFromContext(ctx); outbound != nil && outbound.Target.Network == net.Network_UDP {
+		s.transferType = protocol.TransferTypePacket
+	}
+	s.initFlow(m.link.Writer)
 	go fetchInput(ctx, s, m.link.Writer)
 	return true
 }
@@ -343,21 +368,7 @@ func (m *ClientWorker) handleStatusKeep(meta *FrameMetadata, reader *buf.Buffere
 	}
 
 	rr := s.NewReader(reader)
-	err := buf.Copy(rr, s.output)
-	if err != nil && buf.IsWriteError(err) {
-		newError("failed to write to downstream. closing session ", s.ID).Base(err).WriteToLog()
-
-		// Notify remote peer to close this session.
-		closingWriter := NewResponseWriter(meta.SessionID, m.link.Writer, protocol.TransferTypeStream)
-		closingWriter.Close()
-
-		drainErr := buf.Copy(rr, buf.Discard)
-		common.Interrupt(s.input)
-		s.Close()
-		return drainErr
-	}
-
-	return err
+	return s.enqueueFrame(rr)
 }
 
 func (m *ClientWorker) handleStatusEnd(meta *FrameMetadata, reader *buf.BufferedReader) error {
@@ -365,8 +376,10 @@ func (m *ClientWorker) handleStatusEnd(meta *FrameMetadata, reader *buf.Buffered
 		if meta.Option.Has(OptionError) {
 			common.Interrupt(s.input)
 			common.Interrupt(s.output)
+			_ = s.Close()
+		} else {
+			s.CloseGracefully()
 		}
-		s.Close()
 	}
 	if meta.Option.Has(OptionData) {
 		return buf.Copy(NewStreamReader(reader), buf.Discard)
@@ -389,6 +402,19 @@ func (m *ClientWorker) fetchOutput() {
 				newError("failed to read metadata").Base(err).WriteToLog()
 			}
 			break
+		}
+
+		if meta.Option.Has(OptionWindow) {
+			if meta.Option.Has(OptionData) {
+				if drainErr := buf.Copy(NewStreamReader(reader), buf.Discard); drainErr != nil {
+					newError("failed to process window frame data").Base(drainErr).WriteToLog()
+					return
+				}
+			}
+			if s, found := m.sessionManager.Get(meta.SessionID); found {
+				s.addSendCredit(meta.Window)
+			}
+			continue
 		}
 
 		switch meta.SessionStatus {

@@ -22,8 +22,9 @@ const (
 )
 
 const (
-	OptionData  bitmask.Byte = 0x01
-	OptionError bitmask.Byte = 0x02
+	OptionData   bitmask.Byte = 0x01
+	OptionError  bitmask.Byte = 0x02
+	OptionWindow bitmask.Byte = 0x04
 )
 
 type TargetNetwork byte
@@ -58,6 +59,8 @@ type FrameMetadata struct {
 	SessionID     uint16
 	Option        bitmask.Byte
 	SessionStatus SessionStatus
+	// Window is the receive window update in bytes, only valid when OptionWindow is set.
+	Window uint32
 }
 
 func (f FrameMetadata) WriteTo(b *buf.Buffer) error {
@@ -81,6 +84,11 @@ func (f FrameMetadata) WriteTo(b *buf.Buffer) error {
 		if err := addrParser.WriteAddressPort(b, f.Target.Address, f.Target.Port); err != nil {
 			return err
 		}
+	}
+
+	if f.Option.Has(OptionWindow) && f.SessionStatus != SessionStatusNew {
+		windowBytes := b.Extend(4)
+		binary.BigEndian.PutUint32(windowBytes, f.Window)
 	}
 
 	len1 := b.Len()
@@ -117,7 +125,15 @@ func (f *FrameMetadata) UnmarshalFromBuffer(b *buf.Buffer) error {
 	f.SessionID = binary.BigEndian.Uint16(b.BytesTo(2))
 	f.SessionStatus = SessionStatus(b.Byte(2))
 	f.Option = bitmask.Byte(b.Byte(3))
+	f.Window = 0
 	f.Target.Network = net.Network_Unknown
+
+	if f.Option.Has(OptionWindow) && f.SessionStatus != SessionStatusNew {
+		if b.Len() < 8 {
+			return newError("insufficient buffer: ", b.Len())
+		}
+		f.Window = binary.BigEndian.Uint32(b.BytesTo(8)[4:])
+	}
 
 	if f.SessionStatus == SessionStatusNew {
 		if b.Len() < 8 {

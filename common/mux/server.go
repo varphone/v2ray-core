@@ -84,13 +84,24 @@ func NewServerWorker(ctx context.Context, d routing.Dispatcher, link *transport.
 
 func handle(ctx context.Context, s *Session, output buf.Writer) {
 	writer := NewResponseWriter(s.ID, output, s.transferType)
+	writer.flowControl = s.flow
+	failed := false
+	defer func() {
+		_ = writer.Close()
+		if failed {
+			_ = s.Close()
+		} else {
+			s.CloseGracefully()
+		}
+	}()
 	if err := buf.Copy(s.input, writer); err != nil {
+		if s.flow != nil && s.flow.isClosing() {
+			return
+		}
 		newError("session ", s.ID, " ends.").Base(err).WriteToLog(session.ExportIDToError(ctx))
 		writer.hasError = true
+		failed = true
 	}
-
-	writer.Close()
-	s.Close()
 }
 
 func (w *ServerWorker) ActiveConnections() uint32 {
@@ -140,18 +151,18 @@ func (w *ServerWorker) handleStatusNew(ctx context.Context, meta *FrameMetadata,
 		s.transferType = protocol.TransferTypePacket
 	}
 	w.sessionManager.Add(s)
+	s.initFlow(w.link.Writer)
+	if err := s.sendInitialWindow(); err != nil {
+		newError("failed to send window update").Base(err).WriteToLog(session.ExportIDToError(ctx))
+		_ = s.Close()
+		return err
+	}
 	go handle(ctx, s, w.link.Writer)
 	if !meta.Option.Has(OptionData) {
 		return nil
 	}
 
-	rr := s.NewReader(reader)
-	if err := buf.Copy(rr, s.output); err != nil {
-		buf.Copy(rr, buf.Discard)
-		common.Interrupt(s.input)
-		return s.Close()
-	}
-	return nil
+	return s.enqueueFrame(s.NewReader(reader))
 }
 
 func (w *ServerWorker) handleStatusKeep(meta *FrameMetadata, reader *buf.BufferedReader) error {
@@ -168,23 +179,7 @@ func (w *ServerWorker) handleStatusKeep(meta *FrameMetadata, reader *buf.Buffere
 		return buf.Copy(NewStreamReader(reader), buf.Discard)
 	}
 
-	rr := s.NewReader(reader)
-	err := buf.Copy(rr, s.output)
-
-	if err != nil && buf.IsWriteError(err) {
-		newError("failed to write to downstream writer. closing session ", s.ID).Base(err).WriteToLog()
-
-		// Notify remote peer to close this session.
-		closingWriter := NewResponseWriter(meta.SessionID, w.link.Writer, protocol.TransferTypeStream)
-		closingWriter.Close()
-
-		drainErr := buf.Copy(rr, buf.Discard)
-		common.Interrupt(s.input)
-		s.Close()
-		return drainErr
-	}
-
-	return err
+	return s.enqueueFrame(s.NewReader(reader))
 }
 
 func (w *ServerWorker) handleStatusEnd(meta *FrameMetadata, reader *buf.BufferedReader) error {
@@ -192,8 +187,10 @@ func (w *ServerWorker) handleStatusEnd(meta *FrameMetadata, reader *buf.Buffered
 		if meta.Option.Has(OptionError) {
 			common.Interrupt(s.input)
 			common.Interrupt(s.output)
+			_ = s.Close()
+		} else {
+			s.CloseGracefully()
 		}
-		s.Close()
 	}
 	if meta.Option.Has(OptionData) {
 		return buf.Copy(NewStreamReader(reader), buf.Discard)
@@ -206,6 +203,18 @@ func (w *ServerWorker) handleFrame(ctx context.Context, reader *buf.BufferedRead
 	err := meta.Unmarshal(reader)
 	if err != nil {
 		return newError("failed to read metadata").Base(err)
+	}
+
+	if meta.Option.Has(OptionWindow) {
+		if meta.Option.Has(OptionData) {
+			if err := buf.Copy(NewStreamReader(reader), buf.Discard); err != nil {
+				return newError("failed to process window frame data").Base(err)
+			}
+		}
+		if s, found := w.sessionManager.Get(meta.SessionID); found {
+			s.addSendCredit(meta.Window)
+		}
+		return nil
 	}
 
 	switch meta.SessionStatus {
