@@ -178,6 +178,12 @@ type ClientStrategy struct {
 	MaxConnection  uint32
 }
 
+// muxIdleTimeout controls how long an unused mux worker is kept before being
+// closed. Keeping idle workers briefly avoids paying a new WebSocket/TLS
+// handshake for the next request after a short pause. Existing workers are
+// kept alive by the WebSocket heartbeat.
+const muxIdleTimeout = 5 * time.Minute
+
 type ClientWorker struct {
 	sessionManager *SessionManager
 	link           transport.Link
@@ -219,7 +225,7 @@ func (m *ClientWorker) Closed() bool {
 }
 
 func (m *ClientWorker) monitor() {
-	timer := time.NewTicker(time.Second * 16)
+	timer := time.NewTicker(muxIdleTimeout)
 	defer timer.Stop()
 
 	for {

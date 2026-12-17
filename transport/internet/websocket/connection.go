@@ -184,10 +184,10 @@ func (c *connection) idleFor() time.Duration {
 
 func (c *connection) WriteMultiBuffer(mb buf.MultiBuffer) error {
 	c.markActivity()
-	mb = buf.Compact(mb)
 	if c.shouldWait {
 		// Delayed dial: the first Write performs the dial and carries the first
 		// buffer as early data, so keep the original per-buffer path here.
+		mb = buf.Compact(mb)
 		mb, err := buf.WriteMultiBuffer(c, mb)
 		buf.ReleaseMulti(mb)
 		return err
