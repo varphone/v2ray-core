@@ -1,0 +1,373 @@
+package tunnel
+
+import (
+	"context"
+	stdnet "net"
+	"sync"
+	"time"
+
+	"github.com/v2fly/v2ray-core/v5/common"
+	"github.com/v2fly/v2ray-core/v5/common/mux"
+	"github.com/v2fly/v2ray-core/v5/common/net"
+	"github.com/v2fly/v2ray-core/v5/common/session"
+	"github.com/v2fly/v2ray-core/v5/features/outbound"
+	"github.com/v2fly/v2ray-core/v5/features/routing"
+	"github.com/v2fly/v2ray-core/v5/transport"
+	"github.com/v2fly/v2ray-core/v5/transport/pipe"
+)
+
+type exposeEntry struct {
+	name    string
+	target  string
+	network string
+}
+
+type forwardEntry struct {
+	name    string
+	service string
+	listen  string
+	peer    string
+	network string
+}
+
+type tunnelClient struct {
+	ctx      context.Context
+	cancel   context.CancelFunc
+	om       outbound.Manager
+	cfg      *Config
+	expose   map[string]exposeEntry
+	forwards []forwardEntry
+
+	mu            sync.RWMutex
+	forwardWorker *mux.ClientWorker
+	listeners     []net.Listener
+	wg            sync.WaitGroup
+	closeOnce     sync.Once
+}
+
+func newTunnelClient(ctx context.Context, om outbound.Manager, config *Config) (*tunnelClient, error) {
+	if config.Pair == "" {
+		return nil, newError("tunnel pair token is empty")
+	}
+	if config.Outbound == "" {
+		return nil, newError("tunnel outbound tag is empty")
+	}
+	if len(config.Expose) == 0 && len(config.Forwards) == 0 {
+		return nil, newError("tunnel client must configure expose or forwards")
+	}
+
+	client := &tunnelClient{
+		ctx:    ctx,
+		om:     om,
+		cfg:    config,
+		expose: make(map[string]exposeEntry),
+	}
+	for _, entry := range config.Expose {
+		if !ValidateServiceName(entry.Name) {
+			return nil, newError("invalid tunnel expose name")
+		}
+		if _, found := client.expose[entry.Name]; found {
+			return nil, newError("duplicate tunnel expose name: ", entry.Name)
+		}
+		if _, _, err := stdnet.SplitHostPort(entry.Target); err != nil {
+			return nil, newError("invalid tunnel expose target: ", entry.Target).Base(err)
+		}
+		network := entry.Network
+		if network == "" {
+			network = "tcp"
+		}
+		if network != "tcp" {
+			return nil, newError("unsupported tunnel expose network: ", network)
+		}
+		client.expose[entry.Name] = exposeEntry{name: entry.Name, target: entry.Target, network: network}
+	}
+
+	seenListen := make(map[string]bool)
+	for _, entry := range config.Forwards {
+		if !ValidateServiceName(entry.Service) {
+			return nil, newError("invalid tunnel forward service name")
+		}
+		if entry.Peer != "" && !ValidateName(entry.Peer) {
+			return nil, newError("invalid tunnel forward peer")
+		}
+		_, port, err := stdnet.SplitHostPort(entry.Listen)
+		if err != nil || port == "" || port == "0" {
+			return nil, newError("invalid tunnel forward listen address: ", entry.Listen).Base(err)
+		}
+		if seenListen[entry.Listen] {
+			return nil, newError("duplicate tunnel forward listen address: ", entry.Listen)
+		}
+		seenListen[entry.Listen] = true
+		network := entry.Network
+		if network == "" {
+			network = "tcp"
+		}
+		if network != "tcp" {
+			return nil, newError("unsupported tunnel forward network: ", network)
+		}
+		client.forwards = append(client.forwards, forwardEntry{
+			name: entry.Name, service: entry.Service, listen: entry.Listen, peer: entry.Peer, network: network,
+		})
+	}
+	return client, nil
+}
+
+func (c *tunnelClient) Start() error {
+	if c.om.GetHandler(c.cfg.Outbound) == nil {
+		return newError("tunnel outbound not found: ", c.cfg.Outbound)
+	}
+	c.ctx, c.cancel = context.WithCancel(c.ctx)
+
+	for _, entry := range c.forwards {
+		listener, err := stdnet.Listen("tcp", entry.listen)
+		if err != nil {
+			for _, l := range c.listeners {
+				_ = l.Close()
+			}
+			c.cancel()
+			return newError("failed to listen for tunnel forward: ", entry.listen).Base(err)
+		}
+		c.listeners = append(c.listeners, listener)
+		c.wg.Add(1)
+		go c.acceptLoop(listener, entry)
+	}
+	if len(c.expose) > 0 {
+		c.wg.Add(1)
+		go c.reverseLoop()
+	}
+	if len(c.forwards) > 0 {
+		c.wg.Add(1)
+		go c.forwardLoop()
+	}
+	return nil
+}
+
+func (c *tunnelClient) Close() error {
+	c.closeOnce.Do(func() {
+		if c.cancel != nil {
+			c.cancel()
+		}
+		for _, listener := range c.listeners {
+			_ = listener.Close()
+		}
+		c.mu.Lock()
+		worker := c.forwardWorker
+		c.mu.Unlock()
+		if worker != nil {
+			_ = worker.Close()
+		}
+	})
+	return nil
+}
+
+func (c *tunnelClient) sleep(backoff time.Duration) bool {
+	timer := time.NewTimer(backoff)
+	defer timer.Stop()
+	select {
+	case <-c.ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	}
+}
+
+func nextBackoff(current time.Duration) time.Duration {
+	if current >= 30*time.Second {
+		return 30 * time.Second
+	}
+	next := current * 2
+	if next > 30*time.Second {
+		next = 30 * time.Second
+	}
+	return next
+}
+
+func (c *tunnelClient) openChannel(channel byte) (*transport.Link, error) {
+	handler := c.om.GetHandler(c.cfg.Outbound)
+	if handler == nil {
+		return nil, newError("tunnel outbound not found: ", c.cfg.Outbound)
+	}
+	upR, upW := pipe.New(pipe.WithSizeLimit(streamPipeSize))
+	downR, downW := pipe.New(pipe.WithSizeLimit(streamPipeSize))
+	ctx := session.ContextWithOutbound(c.ctx, &session.Outbound{
+		Target: net.TCPDestination(net.DomainAddress("tunnel.internal"), 1),
+	})
+	go handler.Dispatch(ctx, &transport.Link{Reader: upR, Writer: downW})
+	if err := writeHandshake(upW, channel, c.cfg.Pair); err != nil {
+		common.Close(upW)
+		common.Interrupt(upR)
+		common.Close(downW)
+		common.Interrupt(downR)
+		return nil, err
+	}
+	return &transport.Link{Reader: downR, Writer: upW}, nil
+}
+
+func (c *tunnelClient) waitWorker(link *transport.Link, closed func() bool) {
+	ticker := time.NewTicker(200 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-c.ctx.Done():
+			closeLink(link)
+			return
+		case <-ticker.C:
+			if closed() {
+				closeLink(link)
+				return
+			}
+		}
+	}
+}
+
+func (c *tunnelClient) reverseLoop() {
+	defer c.wg.Done()
+	backoff := time.Second
+	for {
+		if c.ctx.Err() != nil {
+			return
+		}
+		link, err := c.openChannel(channelReverse)
+		if err != nil {
+			newError("tunnel reverse channel failed").Base(err).AtWarning().WriteToLog()
+			if !c.sleep(backoff) {
+				return
+			}
+			backoff = nextBackoff(backoff)
+			continue
+		}
+		worker, err := mux.NewServerWorker(c.ctx, &tunnelExposeDispatcher{client: c}, link)
+		if err != nil {
+			newError("failed to start tunnel reverse worker").Base(err).AtWarning().WriteToLog()
+			closeLink(link)
+			if !c.sleep(backoff) {
+				return
+			}
+			backoff = nextBackoff(backoff)
+			continue
+		}
+		backoff = time.Second
+		c.waitWorker(link, worker.Closed)
+		if c.ctx.Err() != nil {
+			return
+		}
+		if !c.sleep(backoff) {
+			return
+		}
+	}
+}
+
+func (c *tunnelClient) setForwardWorker(worker *mux.ClientWorker) {
+	c.mu.Lock()
+	c.forwardWorker = worker
+	c.mu.Unlock()
+}
+
+func (c *tunnelClient) getForwardWorker() *mux.ClientWorker {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.forwardWorker
+}
+
+func (c *tunnelClient) forwardLoop() {
+	defer c.wg.Done()
+	backoff := time.Second
+	for {
+		if c.ctx.Err() != nil {
+			return
+		}
+		link, err := c.openChannel(channelForward)
+		if err != nil {
+			newError("tunnel forward channel failed").Base(err).AtWarning().WriteToLog()
+			if !c.sleep(backoff) {
+				return
+			}
+			backoff = nextBackoff(backoff)
+			continue
+		}
+		worker, err := mux.NewClientWorker(*link, mux.ClientStrategy{DisableIdleClose: true})
+		if err != nil {
+			newError("failed to start tunnel forward worker").Base(err).AtWarning().WriteToLog()
+			closeLink(link)
+			if !c.sleep(backoff) {
+				return
+			}
+			backoff = nextBackoff(backoff)
+			continue
+		}
+		backoff = time.Second
+		c.setForwardWorker(worker)
+		c.waitWorker(link, worker.Closed)
+		c.setForwardWorker(nil)
+		_ = worker.Close()
+		if c.ctx.Err() != nil {
+			return
+		}
+		if !c.sleep(backoff) {
+			return
+		}
+	}
+}
+
+func (c *tunnelClient) acceptLoop(listener stdnet.Listener, entry forwardEntry) {
+	defer c.wg.Done()
+	for {
+		conn, err := listener.Accept()
+		if err != nil {
+			if c.ctx.Err() != nil {
+				return
+			}
+			newError("tunnel accept failed").Base(err).AtWarning().WriteToLog()
+			continue
+		}
+		go c.handleForwardConn(conn, entry)
+	}
+}
+
+func (c *tunnelClient) handleForwardConn(conn stdnet.Conn, entry forwardEntry) {
+	worker := c.getForwardWorker()
+	if worker == nil || worker.Closed() {
+		_ = conn.Close()
+		return
+	}
+	target := entry.service
+	if entry.peer != "" {
+		target = entry.peer + "." + entry.service
+	}
+	link := linkFromConn(conn)
+	ctx := session.ContextWithOutbound(c.ctx, &session.Outbound{
+		Target: net.TCPDestination(net.DomainAddress(target), 0),
+	})
+	if !worker.Dispatch(ctx, link) {
+		closeLink(link)
+		_ = conn.Close()
+	}
+}
+
+type tunnelExposeDispatcher struct {
+	client *tunnelClient
+}
+
+func (d *tunnelExposeDispatcher) Type() interface{} {
+	return routing.DispatcherType()
+}
+
+func (d *tunnelExposeDispatcher) Start() error { return nil }
+
+func (d *tunnelExposeDispatcher) Close() error { return nil }
+
+func (d *tunnelExposeDispatcher) Dispatch(ctx context.Context, dest net.Destination) (*transport.Link, error) {
+	if !dest.Address.Family().IsDomain() || dest.Network != net.Network_TCP {
+		return nil, newError("tunnel expose target must be a tcp service name")
+	}
+	service := dest.Address.Domain()
+	entry, found := d.client.expose[service]
+	if !found {
+		return nil, newError("tunnel service not exposed: ", service)
+	}
+	conn, err := (&stdnet.Dialer{Timeout: 10 * time.Second}).DialContext(ctx, "tcp", entry.target)
+	if err != nil {
+		return nil, newError("failed to dial tunnel target " + entry.target).Base(err)
+	}
+	return linkFromConn(conn), nil
+}

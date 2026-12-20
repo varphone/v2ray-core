@@ -1,0 +1,223 @@
+package scenarios
+
+import (
+	"bytes"
+	"encoding/base64"
+	"fmt"
+	stdnet "net"
+	"testing"
+	"time"
+
+	"google.golang.org/protobuf/types/known/anypb"
+
+	core "github.com/v2fly/v2ray-core/v5"
+	"github.com/v2fly/v2ray-core/v5/app/proxyman"
+	"github.com/v2fly/v2ray-core/v5/app/router"
+	"github.com/v2fly/v2ray-core/v5/app/tunnel"
+	"github.com/v2fly/v2ray-core/v5/common/net"
+	"github.com/v2fly/v2ray-core/v5/common/protocol"
+	"github.com/v2fly/v2ray-core/v5/common/serial"
+	"github.com/v2fly/v2ray-core/v5/common/uuid"
+	"github.com/v2fly/v2ray-core/v5/proxy/blackhole"
+	"github.com/v2fly/v2ray-core/v5/proxy/vmess"
+	"github.com/v2fly/v2ray-core/v5/proxy/vmess/inbound"
+	"github.com/v2fly/v2ray-core/v5/proxy/vmess/outbound"
+	"github.com/v2fly/v2ray-core/v5/testing/servers/tcp"
+)
+
+func startTunnelTestServer(t *testing.T, banner string) (string, func()) {
+	t.Helper()
+	listener, err := stdnet.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			go func(conn stdnet.Conn) {
+				defer conn.Close()
+				_, _ = conn.Write([]byte(banner))
+				_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+				buf := make([]byte, 64)
+				for {
+					n, err := conn.Read(buf)
+					if err != nil {
+						return
+					}
+					if _, err := conn.Write(buf[:n]); err != nil {
+						return
+					}
+				}
+			}(conn)
+		}
+	}()
+	return listener.Addr().String(), func() { _ = listener.Close() }
+}
+
+func waitTunnelConnection(t *testing.T, forwardPort net.Port, wantBanner string) {
+	t.Helper()
+	deadline := time.Now().Add(15 * time.Second)
+	var lastErr error
+	for time.Now().Before(deadline) {
+		conn, err := stdnet.DialTimeout("tcp", "127.0.0.1:"+forwardPort.String(), time.Second)
+		if err != nil {
+			lastErr = err
+			time.Sleep(200 * time.Millisecond)
+			continue
+		}
+		_ = conn.SetDeadline(time.Now().Add(3 * time.Second))
+		banner := make([]byte, len(wantBanner))
+		if _, err := conn.Read(banner); err != nil {
+			lastErr = err
+			_ = conn.Close()
+			time.Sleep(200 * time.Millisecond)
+			continue
+		}
+		if string(banner) != wantBanner {
+			lastErr = fmt.Errorf("banner mismatch: got %q want %q", banner, wantBanner)
+			_ = conn.Close()
+			time.Sleep(200 * time.Millisecond)
+			continue
+		}
+		if _, err := conn.Write([]byte("ping")); err != nil {
+			lastErr = err
+			_ = conn.Close()
+			time.Sleep(200 * time.Millisecond)
+			continue
+		}
+		echo := make([]byte, 4)
+		if _, err := conn.Read(echo); err != nil {
+			lastErr = err
+			_ = conn.Close()
+			time.Sleep(200 * time.Millisecond)
+			continue
+		}
+		if string(echo) != "ping" {
+			lastErr = fmt.Errorf("echo mismatch: got %q", echo)
+			_ = conn.Close()
+			time.Sleep(200 * time.Millisecond)
+			continue
+		}
+		_ = conn.Close()
+		return
+	}
+	t.Fatalf("tunnel forward port %s did not work: %v", forwardPort, lastErr)
+}
+
+func TestTunnelMultipleServicesBothDirections(t *testing.T) {
+	relayID := protocol.NewID(uuid.New())
+	relayPort := tcp.PickPort()
+	key := bytes.Repeat([]byte{0x5a}, 32)
+	authKey := base64.RawURLEncoding.EncodeToString(key)
+	now := time.Now().Unix()
+	tokenA, err := tunnel.SignToken(key, tunnel.TokenPayload{PairID: "pair-scenario", NodeID: "node-a", ExpiresAt: now + 3600})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tokenB, err := tunnel.SignToken(key, tunnel.TokenPayload{PairID: "pair-scenario", NodeID: "node-b", ExpiresAt: now + 3600})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	targetA, closeA := startTunnelTestServer(t, "A")
+	defer closeA()
+	targetB, closeB := startTunnelTestServer(t, "B")
+	defer closeB()
+	forwardA := tcp.PickPort()
+	forwardB := tcp.PickPort()
+
+	serverConfig := &core.Config{
+		App: []*anypb.Any{
+			serial.ToTypedMessage(&tunnel.Config{
+				Role:              "server",
+				AuthKey:           authKey,
+				MaxPairs:          10,
+				MaxNodesPerPair:   4,
+				MaxStreamsPerNode: 32,
+			}),
+			serial.ToTypedMessage(&router.Config{
+				Rule: []*router.RoutingRule{{
+					InboundTag: []string{"relay-in"},
+					TargetTag:  &router.RoutingRule_Tag{Tag: "tunnel"},
+				}},
+			}),
+		},
+		Inbound: []*core.InboundHandlerConfig{{
+			Tag: "relay-in",
+			ReceiverSettings: serial.ToTypedMessage(&proxyman.ReceiverConfig{
+				PortRange: net.SinglePortRange(relayPort),
+				Listen:    net.NewIPOrDomain(net.LocalHostIP),
+			}),
+			ProxySettings: serial.ToTypedMessage(&inbound.Config{
+				User: []*protocol.User{{
+					Account: serial.ToTypedMessage(&vmess.Account{
+						Id:      relayID.String(),
+						AlterId: 0,
+						SecuritySettings: &protocol.SecurityConfig{
+							Type: protocol.SecurityType_AES128_GCM,
+						},
+					}),
+				}},
+			}),
+		}},
+		Outbound: []*core.OutboundHandlerConfig{{
+			ProxySettings: serial.ToTypedMessage(&blackhole.Config{}),
+		}},
+	}
+
+	newClientConfig := func(pair string, target string, service string, forward net.Port, peerService string) *core.Config {
+		return &core.Config{
+			App: []*anypb.Any{
+				serial.ToTypedMessage(&tunnel.Config{
+					Role:     "client",
+					Pair:     pair,
+					Outbound: "relay",
+					Expose: []*tunnel.ExposeConfig{{
+						Name:    service,
+						Target:  target,
+						Network: "tcp",
+					}},
+					Forwards: []*tunnel.ForwardConfig{{
+						Name:    "forward-" + peerService,
+						Service: peerService,
+						Listen:  "127.0.0.1:" + forward.String(),
+						Network: "tcp",
+					}},
+				}),
+			},
+			Outbound: []*core.OutboundHandlerConfig{{
+				Tag: "relay",
+				ProxySettings: serial.ToTypedMessage(&outbound.Config{
+					Receiver: []*protocol.ServerEndpoint{{
+						Address: net.NewIPOrDomain(net.LocalHostIP),
+						Port:    uint32(relayPort),
+						User: []*protocol.User{{
+							Account: serial.ToTypedMessage(&vmess.Account{
+								Id:      relayID.String(),
+								AlterId: 0,
+								SecuritySettings: &protocol.SecurityConfig{
+									Type: protocol.SecurityType_AES128_GCM,
+								},
+							}),
+						}},
+					}},
+				}),
+			}},
+		}
+	}
+
+	clientA := newClientConfig(tokenA, targetA, "svc-a", forwardA, "svc-b")
+	clientB := newClientConfig(tokenB, targetB, "svc-b", forwardB, "svc-a")
+
+	servers, err := InitializeServerConfigs(serverConfig, clientA, clientB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer CloseAllServers(servers)
+
+	waitTunnelConnection(t, forwardA, "B")
+	waitTunnelConnection(t, forwardB, "A")
+}

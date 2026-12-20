@@ -1,0 +1,38 @@
+syntax = "proto3";
+
+package v2ray.core.app.tunnel;
+option csharp_namespace = "V2Ray.Core.App.Tunnel";
+option go_package = "github.com/v2fly/v2ray-core/v5/app/tunnel";
+option java_package = "com.v2ray.core.app.tunnel";
+option java_multiple_files = true;
+
+import "common/protoext/extensions.proto";
+
+message ExposeConfig {
+  string name = 1;
+  string target = 2;
+  string network = 3;
+}
+
+message ForwardConfig {
+  string name = 1;
+  string service = 2;
+  string listen = 3;
+  string peer = 4;
+  string network = 5;
+}
+
+message Config {
+  option (v2ray.core.common.protoext.message_opt).type = "service";
+  option (v2ray.core.common.protoext.message_opt).short_name = "tunnel";
+
+  string role = 1;
+  string pair = 2;
+  string outbound = 3;
+  repeated ExposeConfig expose = 4;
+  repeated ForwardConfig forwards = 5;
+  string auth_key = 6;
+  uint32 max_pairs = 7;
+  uint32 max_nodes_per_pair = 8;
+  uint32 max_streams_per_node = 9;
+}

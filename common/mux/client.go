@@ -176,6 +176,9 @@ func (f *DialingWorkerFactory) Create() (*ClientWorker, error) {
 type ClientStrategy struct {
 	MaxConcurrency uint32
 	MaxConnection  uint32
+	// DisableIdleClose keeps the worker alive even when it has no active
+	// sessions. Long-lived reverse channels require this.
+	DisableIdleClose bool
 }
 
 // muxIdleTimeout controls how long an unused mux worker is kept before being
@@ -224,6 +227,11 @@ func (m *ClientWorker) Closed() bool {
 	return m.done.Done()
 }
 
+// Close stops the worker and releases its underlying link asynchronously.
+func (m *ClientWorker) Close() error {
+	return m.done.Close()
+}
+
 func (m *ClientWorker) monitor() {
 	timer := time.NewTicker(muxIdleTimeout)
 	defer timer.Stop()
@@ -236,6 +244,9 @@ func (m *ClientWorker) monitor() {
 			common.Interrupt(m.link.Reader)
 			return
 		case <-timer.C:
+			if m.strategy.DisableIdleClose {
+				continue
+			}
 			size := m.sessionManager.Size()
 			if size == 0 && m.sessionManager.CloseIfNoSession() {
 				common.Must(m.done.Close())
