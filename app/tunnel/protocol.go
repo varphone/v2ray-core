@@ -8,7 +8,7 @@ import (
 )
 
 const (
-	handshakeMagic   = "PRLY"
+	handshakeMagic   = "TUNL"
 	handshakeVersion = byte(1)
 	channelReverse   = byte('R')
 	channelForward   = byte('F')

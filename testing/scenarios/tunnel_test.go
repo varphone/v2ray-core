@@ -108,8 +108,8 @@ func waitTunnelConnection(t *testing.T, forwardPort net.Port, wantBanner string)
 }
 
 func TestTunnelMultipleServicesBothDirections(t *testing.T) {
-	relayID := protocol.NewID(uuid.New())
-	relayPort := tcp.PickPort()
+	tunnelID := protocol.NewID(uuid.New())
+	tunnelPort := tcp.PickPort()
 	key := bytes.Repeat([]byte{0x5a}, 32)
 	authKey := base64.RawURLEncoding.EncodeToString(key)
 	now := time.Now().Unix()
@@ -140,21 +140,21 @@ func TestTunnelMultipleServicesBothDirections(t *testing.T) {
 			}),
 			serial.ToTypedMessage(&router.Config{
 				Rule: []*router.RoutingRule{{
-					InboundTag: []string{"relay-in"},
+					InboundTag: []string{"tunnel-in"},
 					TargetTag:  &router.RoutingRule_Tag{Tag: "tunnel"},
 				}},
 			}),
 		},
 		Inbound: []*core.InboundHandlerConfig{{
-			Tag: "relay-in",
+			Tag: "tunnel-in",
 			ReceiverSettings: serial.ToTypedMessage(&proxyman.ReceiverConfig{
-				PortRange: net.SinglePortRange(relayPort),
+				PortRange: net.SinglePortRange(tunnelPort),
 				Listen:    net.NewIPOrDomain(net.LocalHostIP),
 			}),
 			ProxySettings: serial.ToTypedMessage(&inbound.Config{
 				User: []*protocol.User{{
 					Account: serial.ToTypedMessage(&vmess.Account{
-						Id:      relayID.String(),
+						Id:      tunnelID.String(),
 						AlterId: 0,
 						SecuritySettings: &protocol.SecurityConfig{
 							Type: protocol.SecurityType_AES128_GCM,
@@ -174,7 +174,7 @@ func TestTunnelMultipleServicesBothDirections(t *testing.T) {
 				serial.ToTypedMessage(&tunnel.Config{
 					Role:     "client",
 					Pair:     pair,
-					Outbound: "relay",
+					Outbound: "tunnel-out",
 					Expose: []*tunnel.ExposeConfig{{
 						Name:    service,
 						Target:  target,
@@ -189,14 +189,14 @@ func TestTunnelMultipleServicesBothDirections(t *testing.T) {
 				}),
 			},
 			Outbound: []*core.OutboundHandlerConfig{{
-				Tag: "relay",
+				Tag: "tunnel-out",
 				ProxySettings: serial.ToTypedMessage(&outbound.Config{
 					Receiver: []*protocol.ServerEndpoint{{
 						Address: net.NewIPOrDomain(net.LocalHostIP),
-						Port:    uint32(relayPort),
+						Port:    uint32(tunnelPort),
 						User: []*protocol.User{{
 							Account: serial.ToTypedMessage(&vmess.Account{
-								Id:      relayID.String(),
+								Id:      tunnelID.String(),
 								AlterId: 0,
 								SecuritySettings: &protocol.SecurityConfig{
 									Type: protocol.SecurityType_AES128_GCM,
