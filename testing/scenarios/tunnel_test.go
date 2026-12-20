@@ -3,8 +3,11 @@ package scenarios
 import (
 	"bytes"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	stdnet "net"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -128,6 +131,9 @@ func TestTunnelMultipleServicesBothDirections(t *testing.T) {
 	defer closeB()
 	forwardA := tcp.PickPort()
 	forwardB := tcp.PickPort()
+	tempDir := t.TempDir()
+	revocationFile := filepath.Join(tempDir, "revoked")
+	statusFile := filepath.Join(tempDir, "status.json")
 
 	serverConfig := &core.Config{
 		App: []*anypb.Any{
@@ -137,6 +143,8 @@ func TestTunnelMultipleServicesBothDirections(t *testing.T) {
 				MaxPairs:          10,
 				MaxNodesPerPair:   4,
 				MaxStreamsPerNode: 32,
+				RevocationFile:    revocationFile,
+				StatusFile:        statusFile,
 			}),
 			serial.ToTypedMessage(&router.Config{
 				Rule: []*router.RoutingRule{{
@@ -220,4 +228,38 @@ func TestTunnelMultipleServicesBothDirections(t *testing.T) {
 
 	waitTunnelConnection(t, forwardA, "B")
 	waitTunnelConnection(t, forwardB, "A")
+
+	if err := os.WriteFile(revocationFile, []byte("pair-scenario node-b\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(8 * time.Second)
+	for {
+		data, err := os.ReadFile(statusFile)
+		if err == nil {
+			var status map[string]interface{}
+			if json.Unmarshal(data, &status) == nil && status["revokedNodes"] == float64(1) {
+				break
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("revocation was not reflected in status file")
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	deadline = time.Now().Add(4 * time.Second)
+	for time.Now().Before(deadline) {
+		conn, err := stdnet.DialTimeout("tcp", "127.0.0.1:"+forwardA.String(), time.Second)
+		if err != nil {
+			time.Sleep(200 * time.Millisecond)
+			continue
+		}
+		_ = conn.SetDeadline(time.Now().Add(time.Second))
+		banner := make([]byte, 1)
+		_, readErr := conn.Read(banner)
+		_ = conn.Close()
+		if readErr == nil {
+			t.Fatal("revoked peer was still reachable")
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
 }

@@ -1,0 +1,95 @@
+package tunnel
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/v2fly/v2ray-core/v5/transport"
+	"github.com/v2fly/v2ray-core/v5/transport/pipe"
+)
+
+func TestRevocationFileLoading(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "revoked")
+	if err := os.WriteFile(path, []byte("pair-a node-1\n# comment\npair-b node-2 extra\ninvalid line\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	server := &tunnelServer{revocationFile: path, revoked: map[string]bool{}}
+	server.loadRevocations()
+	if !server.revoked[revocationKey("pair-a", "node-1")] || !server.revoked[revocationKey("pair-b", "node-2")] {
+		t.Fatalf("unexpected revocations: %+v", server.revoked)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	server.loadRevocations()
+	if len(server.revoked) != 0 {
+		t.Fatalf("revocations were not cleared: %+v", server.revoked)
+	}
+}
+
+func TestAuthFailureAndStatus(t *testing.T) {
+	statusPath := filepath.Join(t.TempDir(), "status.json")
+	server := &tunnelServer{
+		authKey:    bytes.Repeat([]byte{0x11}, 32),
+		statusFile: statusPath,
+		startedAt:  time.Now(),
+		revoked:    map[string]bool{},
+	}
+	upR, upW := pipe.New()
+	downR, downW := pipe.New()
+	_ = downR
+	go func() {
+		_ = writeHandshake(upW, channelReverse, "invalid-token")
+		_ = upW.Close()
+	}()
+	server.Dispatch(context.Background(), &transport.Link{Reader: upR, Writer: downW})
+	if got := server.authFailures.Load(); got != 1 {
+		t.Fatalf("authFailures=%d want 1", got)
+	}
+	server.writeStatus()
+	data, err := os.ReadFile(statusPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var status map[string]interface{}
+	if err := json.Unmarshal(data, &status); err != nil {
+		t.Fatal(err)
+	}
+	if status["authFailures"] != float64(1) {
+		t.Fatalf("status authFailures=%v", status["authFailures"])
+	}
+	if _, ok := status["pairs"]; !ok {
+		t.Fatal("status missing pairs")
+	}
+}
+
+func TestBackoffBounds(t *testing.T) {
+	for _, current := range []time.Duration{time.Second, 2 * time.Second, 8 * time.Second, 30 * time.Second} {
+		next := nextBackoff(current)
+		if next <= 0 || next > 10*time.Second {
+			t.Fatalf("nextBackoff(%s)=%s out of bounds", current, next)
+		}
+	}
+}
+
+func TestForwardStreamLimitReservation(t *testing.T) {
+	server := &tunnelServer{}
+	dispatcher := &forwardDispatcher{server: server, maxStreams: 1, active: &atomic.Int32{}}
+	if !dispatcher.reserveStream() {
+		t.Fatal("first reservation failed")
+	}
+	if dispatcher.reserveStream() {
+		t.Fatal("second reservation should be rejected")
+	}
+	dispatcher.active.Add(-1)
+	if !dispatcher.reserveStream() {
+		t.Fatal("reservation after release failed")
+	}
+}

@@ -2,6 +2,7 @@ package tunnel
 
 import (
 	"context"
+	"math/rand"
 	stdnet "net"
 	"sync"
 	"time"
@@ -172,14 +173,20 @@ func (c *tunnelClient) sleep(backoff time.Duration) bool {
 }
 
 func nextBackoff(current time.Duration) time.Duration {
-	if current >= 30*time.Second {
-		return 30 * time.Second
-	}
+	const maxBackoff = 10 * time.Second
 	next := current * 2
-	if next > 30*time.Second {
-		next = 30 * time.Second
+	if next > maxBackoff {
+		next = maxBackoff
 	}
-	return next
+	if next <= 0 {
+		return time.Second
+	}
+	jitter := time.Duration(rand.Int63n(int64(next/4) + 1))
+	result := next - next/8 + jitter
+	if result > maxBackoff {
+		result = maxBackoff
+	}
+	return result
 }
 
 func (c *tunnelClient) openChannel(channel byte) (*transport.Link, error) {

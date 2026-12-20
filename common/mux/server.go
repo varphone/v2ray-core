@@ -112,6 +112,14 @@ func (w *ServerWorker) Closed() bool {
 	return w.sessionManager.Closed()
 }
 
+// Close stops the worker and releases its underlying link.
+func (w *ServerWorker) Close() error {
+	_ = w.sessionManager.Close()
+	common.Close(w.link.Writer)
+	common.Interrupt(w.link.Reader)
+	return nil
+}
+
 func (w *ServerWorker) handleStatusKeepAlive(meta *FrameMetadata, reader *buf.BufferedReader) error {
 	if meta.Option.Has(OptionData) {
 		return buf.Copy(NewStreamReader(reader), buf.Discard)

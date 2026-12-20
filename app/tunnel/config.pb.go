@@ -159,18 +159,21 @@ func (x *ForwardConfig) GetNetwork() string {
 }
 
 type Config struct {
-	state             protoimpl.MessageState `protogen:"open.v1"`
-	Role              string                 `protobuf:"bytes,1,opt,name=role,proto3" json:"role,omitempty"`
-	Pair              string                 `protobuf:"bytes,2,opt,name=pair,proto3" json:"pair,omitempty"`
-	Outbound          string                 `protobuf:"bytes,3,opt,name=outbound,proto3" json:"outbound,omitempty"`
-	Expose            []*ExposeConfig        `protobuf:"bytes,4,rep,name=expose,proto3" json:"expose,omitempty"`
-	Forwards          []*ForwardConfig       `protobuf:"bytes,5,rep,name=forwards,proto3" json:"forwards,omitempty"`
-	AuthKey           string                 `protobuf:"bytes,6,opt,name=auth_key,json=authKey,proto3" json:"auth_key,omitempty"`
-	MaxPairs          uint32                 `protobuf:"varint,7,opt,name=max_pairs,json=maxPairs,proto3" json:"max_pairs,omitempty"`
-	MaxNodesPerPair   uint32                 `protobuf:"varint,8,opt,name=max_nodes_per_pair,json=maxNodesPerPair,proto3" json:"max_nodes_per_pair,omitempty"`
-	MaxStreamsPerNode uint32                 `protobuf:"varint,9,opt,name=max_streams_per_node,json=maxStreamsPerNode,proto3" json:"max_streams_per_node,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	state                     protoimpl.MessageState `protogen:"open.v1"`
+	Role                      string                 `protobuf:"bytes,1,opt,name=role,proto3" json:"role,omitempty"`
+	Pair                      string                 `protobuf:"bytes,2,opt,name=pair,proto3" json:"pair,omitempty"`
+	Outbound                  string                 `protobuf:"bytes,3,opt,name=outbound,proto3" json:"outbound,omitempty"`
+	Expose                    []*ExposeConfig        `protobuf:"bytes,4,rep,name=expose,proto3" json:"expose,omitempty"`
+	Forwards                  []*ForwardConfig       `protobuf:"bytes,5,rep,name=forwards,proto3" json:"forwards,omitempty"`
+	AuthKey                   string                 `protobuf:"bytes,6,opt,name=auth_key,json=authKey,proto3" json:"auth_key,omitempty"`
+	MaxPairs                  uint32                 `protobuf:"varint,7,opt,name=max_pairs,json=maxPairs,proto3" json:"max_pairs,omitempty"`
+	MaxNodesPerPair           uint32                 `protobuf:"varint,8,opt,name=max_nodes_per_pair,json=maxNodesPerPair,proto3" json:"max_nodes_per_pair,omitempty"`
+	MaxStreamsPerNode         uint32                 `protobuf:"varint,9,opt,name=max_streams_per_node,json=maxStreamsPerNode,proto3" json:"max_streams_per_node,omitempty"`
+	MaxForwardChannelsPerNode uint32                 `protobuf:"varint,10,opt,name=max_forward_channels_per_node,json=maxForwardChannelsPerNode,proto3" json:"max_forward_channels_per_node,omitempty"`
+	RevocationFile            string                 `protobuf:"bytes,11,opt,name=revocation_file,json=revocationFile,proto3" json:"revocation_file,omitempty"`
+	StatusFile                string                 `protobuf:"bytes,12,opt,name=status_file,json=statusFile,proto3" json:"status_file,omitempty"`
+	unknownFields             protoimpl.UnknownFields
+	sizeCache                 protoimpl.SizeCache
 }
 
 func (x *Config) Reset() {
@@ -266,6 +269,27 @@ func (x *Config) GetMaxStreamsPerNode() uint32 {
 	return 0
 }
 
+func (x *Config) GetMaxForwardChannelsPerNode() uint32 {
+	if x != nil {
+		return x.MaxForwardChannelsPerNode
+	}
+	return 0
+}
+
+func (x *Config) GetRevocationFile() string {
+	if x != nil {
+		return x.RevocationFile
+	}
+	return ""
+}
+
+func (x *Config) GetStatusFile() string {
+	if x != nil {
+		return x.StatusFile
+	}
+	return ""
+}
+
 var File_app_tunnel_config_proto protoreflect.FileDescriptor
 
 const file_app_tunnel_config_proto_rawDesc = "" +
@@ -280,7 +304,7 @@ const file_app_tunnel_config_proto_rawDesc = "" +
 	"\aservice\x18\x02 \x01(\tR\aservice\x12\x16\n" +
 	"\x06listen\x18\x03 \x01(\tR\x06listen\x12\x12\n" +
 	"\x04peer\x18\x04 \x01(\tR\x04peer\x12\x18\n" +
-	"\anetwork\x18\x05 \x01(\tR\anetwork\"\xf8\x02\n" +
+	"\anetwork\x18\x05 \x01(\tR\anetwork\"\x84\x04\n" +
 	"\x06Config\x12\x12\n" +
 	"\x04role\x18\x01 \x01(\tR\x04role\x12\x12\n" +
 	"\x04pair\x18\x02 \x01(\tR\x04pair\x12\x1a\n" +
@@ -290,7 +314,12 @@ const file_app_tunnel_config_proto_rawDesc = "" +
 	"\bauth_key\x18\x06 \x01(\tR\aauthKey\x12\x1b\n" +
 	"\tmax_pairs\x18\a \x01(\rR\bmaxPairs\x12+\n" +
 	"\x12max_nodes_per_pair\x18\b \x01(\rR\x0fmaxNodesPerPair\x12/\n" +
-	"\x14max_streams_per_node\x18\t \x01(\rR\x11maxStreamsPerNode:\x15\x82\xb5\x18\x11\n" +
+	"\x14max_streams_per_node\x18\t \x01(\rR\x11maxStreamsPerNode\x12@\n" +
+	"\x1dmax_forward_channels_per_node\x18\n" +
+	" \x01(\rR\x19maxForwardChannelsPerNode\x12'\n" +
+	"\x0frevocation_file\x18\v \x01(\tR\x0erevocationFile\x12\x1f\n" +
+	"\vstatus_file\x18\f \x01(\tR\n" +
+	"statusFile:\x15\x82\xb5\x18\x11\n" +
 	"\aservice\x12\x06tunnelB`\n" +
 	"\x19com.v2ray.core.app.tunnelP\x01Z)github.com/v2fly/v2ray-core/v5/app/tunnel\xaa\x02\x15V2Ray.Core.App.Tunnelb\x06proto3"
 

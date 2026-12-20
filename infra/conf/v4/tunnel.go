@@ -29,7 +29,10 @@ type TunnelConfig struct {
 	AuthKey           string                `json:"authKey"`
 	MaxPairs          uint32                `json:"maxPairs"`
 	MaxNodesPerPair   uint32                `json:"maxNodesPerPair"`
-	MaxStreamsPerNode uint32                `json:"maxStreamsPerNode"`
+	MaxStreamsPerNode         uint32                `json:"maxStreamsPerNode"`
+	MaxForwardChannelsPerNode uint32                `json:"maxForwardChannelsPerNode"`
+	RevocationFile            string                `json:"revocationFile"`
+	StatusFile                string                `json:"statusFile"`
 }
 
 func (c *TunnelConfig) Build() (proto.Message, error) {
@@ -40,7 +43,10 @@ func (c *TunnelConfig) Build() (proto.Message, error) {
 		AuthKey:           c.AuthKey,
 		MaxPairs:          c.MaxPairs,
 		MaxNodesPerPair:   c.MaxNodesPerPair,
-		MaxStreamsPerNode: c.MaxStreamsPerNode,
+		MaxStreamsPerNode:         c.MaxStreamsPerNode,
+		MaxForwardChannelsPerNode: c.MaxForwardChannelsPerNode,
+		RevocationFile:            c.RevocationFile,
+		StatusFile:                c.StatusFile,
 	}
 	for _, e := range c.Expose {
 		config.Expose = append(config.Expose, &tunnel.ExposeConfig{
