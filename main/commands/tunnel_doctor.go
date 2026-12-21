@@ -283,16 +283,21 @@ func doctorTunnelConfig(path string, cfg *v4.TunnelConfig, outbounds []struct {
 		add("status", "warning", "status file not readable: "+err.Error())
 		return
 	}
+	type doctorClientPair struct {
+		PairID           string `json:"pairId"`
+		NodeID           string `json:"nodeId"`
+		ReverseConnected bool   `json:"reverseConnected"`
+		ForwardConnected bool   `json:"forwardConnected"`
+		LastError        string `json:"lastError"`
+		RecentErrors     []struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"recentErrors"`
+	}
 	var status struct {
-		Role      string `json:"role"`
-		UpdatedAt string `json:"updatedAt"`
-		Pairs     []struct {
-			PairID           string `json:"pairId"`
-			NodeID           string `json:"nodeId"`
-			ReverseConnected bool   `json:"reverseConnected"`
-			ForwardConnected bool   `json:"forwardConnected"`
-			LastError        string `json:"lastError"`
-		} `json:"pairs"`
+		Role      string             `json:"role"`
+		UpdatedAt string             `json:"updatedAt"`
+		Pairs     []doctorClientPair `json:"pairs"`
 	}
 	if err := json.Unmarshal(statusData, &status); err != nil {
 		add("status", "warning", "status file is not client status JSON: "+err.Error())
@@ -311,17 +316,9 @@ func doctorTunnelConfig(path string, cfg *v4.TunnelConfig, outbounds []struct {
 	} else {
 		add("status.updatedAt", "warning", "missing or invalid updatedAt")
 	}
-	byIdentity := make(map[string]struct {
-		ReverseConnected bool
-		ForwardConnected bool
-		LastError        string
-	})
+	byIdentity := make(map[string]doctorClientPair)
 	for _, pair := range status.Pairs {
-		byIdentity[pair.PairID+"/"+pair.NodeID] = struct {
-			ReverseConnected bool
-			ForwardConnected bool
-			LastError        string
-		}{pair.ReverseConnected, pair.ForwardConnected, pair.LastError}
+		byIdentity[pair.PairID+"/"+pair.NodeID] = pair
 	}
 	for identity := range configPairs {
 		pair, found := byIdentity[identity]
@@ -336,6 +333,10 @@ func doctorTunnelConfig(path string, cfg *v4.TunnelConfig, outbounds []struct {
 		}
 		if pair.LastError != "" {
 			add(identity+".lastError", "warning", pair.LastError)
+		}
+		if len(pair.RecentErrors) > 0 {
+			last := pair.RecentErrors[len(pair.RecentErrors)-1]
+			add(identity+".recentErrors", "warning", fmt.Sprintf("%d recent error(s); latest %s: %s", len(pair.RecentErrors), last.Code, last.Message))
 		}
 		delete(byIdentity, identity)
 	}
@@ -373,6 +374,9 @@ func doctorServerConfig(cfg *v4.TunnelConfig, statusFileFlag, revokedFileFlag, a
 				}
 			}
 			add("status", "ok", fmt.Sprintf("authFailures=%v limitRejections=%v aclRejections=%v", status["authFailures"], status["limitRejections"], status["aclRejections"]))
+			if recent, ok := status["recentErrors"].([]interface{}); ok && len(recent) > 0 {
+				add("status.recentErrors", "warning", fmt.Sprintf("%d recent error(s)", len(recent)))
+			}
 		}
 	}
 	revokedFile := revokedFileFlag

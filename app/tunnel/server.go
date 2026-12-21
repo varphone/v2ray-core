@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -26,6 +27,13 @@ const serverOutboundTag = "tunnel"
 type serverNode struct {
 	payload *TokenPayload
 	worker  *mux.ClientWorker
+}
+
+type trafficMetrics struct {
+	total      atomic.Uint64
+	bytesUp    atomic.Uint64
+	bytesDown  atomic.Uint64
+	lastStream atomic.Int64
 }
 
 type forwardChannel struct {
@@ -51,6 +59,7 @@ type tunnelServer struct {
 	pairs           map[string]map[string]*serverNode
 	forwardChannels map[string]map[string][]*forwardChannel
 	forwardStreams  map[string]map[string]*atomic.Int32
+	streamMetrics   map[string]map[string]*trafficMetrics
 	revoked         map[string]bool
 	acl             map[string]map[string]bool
 	recentErrors    []TunnelError
@@ -106,6 +115,7 @@ func newTunnelServer(ctx context.Context, om outbound.Manager, config *Config) (
 		pairs:              make(map[string]map[string]*serverNode),
 		forwardChannels:    make(map[string]map[string][]*forwardChannel),
 		forwardStreams:     make(map[string]map[string]*atomic.Int32),
+		streamMetrics:      make(map[string]map[string]*trafficMetrics),
 		revoked:            make(map[string]bool),
 		acl:                make(map[string]map[string]bool),
 		recentErrors:       make([]TunnelError, 0),
@@ -169,6 +179,7 @@ func (s *tunnelServer) Close() error {
 		s.pairs = make(map[string]map[string]*serverNode)
 		s.forwardChannels = make(map[string]map[string][]*forwardChannel)
 		s.forwardStreams = make(map[string]map[string]*atomic.Int32)
+		s.streamMetrics = make(map[string]map[string]*trafficMetrics)
 		s.access.Unlock()
 	})
 	return err
@@ -358,6 +369,28 @@ func (s *tunnelServer) writeStatus() {
 			streams += counter.Load()
 		}
 	}
+	streamMetrics := make([]map[string]interface{}, 0)
+	for pairID, nodes := range s.forwardStreams {
+		for nodeID, active := range nodes {
+			entry := map[string]interface{}{
+				"pairId": pairID, "nodeId": nodeID, "active": active.Load(),
+			}
+			if metrics := s.streamMetrics[pairID][nodeID]; metrics != nil {
+				entry["total"] = metrics.total.Load()
+				entry["bytesUp"] = metrics.bytesUp.Load()
+				entry["bytesDown"] = metrics.bytesDown.Load()
+				if last := metrics.lastStream.Load(); last > 0 {
+					entry["lastStreamAt"] = time.Unix(0, last).UTC().Format(time.RFC3339)
+				}
+			}
+			streamMetrics = append(streamMetrics, entry)
+		}
+	}
+	sort.Slice(streamMetrics, func(i, j int) bool {
+		left := streamMetrics[i]["pairId"].(string) + "/" + streamMetrics[i]["nodeId"].(string)
+		right := streamMetrics[j]["pairId"].(string) + "/" + streamMetrics[j]["nodeId"].(string)
+		return left < right
+	})
 	revoked := len(s.revoked)
 	aclEntries := len(s.acl)
 	recentErrors := make([]TunnelError, len(s.recentErrors))
@@ -373,6 +406,7 @@ func (s *tunnelServer) writeStatus() {
 		"nodes":           nodes,
 		"forwardChannels": forwardChannels,
 		"forwardStreams":  streams,
+		"streamMetrics":   streamMetrics,
 		"revokedNodes":    revoked,
 		"authSuccess":     s.authSuccess.Load(),
 		"authFailures":    s.authFailures.Load(),
@@ -534,12 +568,14 @@ func (s *tunnelServer) registerForward(ctx context.Context, payload *TokenPayloa
 	s.access.Unlock()
 
 	active := s.getForwardStreamCounter(payload.PairID, payload.NodeID)
+	metrics := s.getTrafficMetrics(payload.PairID, payload.NodeID)
 	dispatcher := &forwardDispatcher{
 		server:     s,
 		pairID:     payload.PairID,
 		nodeID:     payload.NodeID,
 		maxStreams: s.maxStreams,
 		active:     active,
+		metrics:    metrics,
 	}
 	worker, err := mux.NewServerWorker(ctx, dispatcher, link)
 	if err != nil {
@@ -591,6 +627,22 @@ func (s *tunnelServer) getForwardStreamCounter(pairID, nodeID string) *atomic.In
 		nodes[nodeID] = counter
 	}
 	return counter
+}
+
+func (s *tunnelServer) getTrafficMetrics(pairID, nodeID string) *trafficMetrics {
+	s.access.Lock()
+	defer s.access.Unlock()
+	nodes := s.streamMetrics[pairID]
+	if nodes == nil {
+		nodes = make(map[string]*trafficMetrics)
+		s.streamMetrics[pairID] = nodes
+	}
+	metrics := nodes[nodeID]
+	if metrics == nil {
+		metrics = &trafficMetrics{}
+		nodes[nodeID] = metrics
+	}
+	return metrics
 }
 
 func (s *tunnelServer) pickPeer(pairID, senderNode, peer string) *mux.ClientWorker {
@@ -647,12 +699,17 @@ func (l *streamLease) Release() {
 }
 
 type leasedReader struct {
-	reader buf.Reader
-	lease  *streamLease
+	reader  buf.Reader
+	lease   *streamLease
+	metrics *trafficMetrics
 }
 
 func (r *leasedReader) ReadMultiBuffer() (buf.MultiBuffer, error) {
-	return r.reader.ReadMultiBuffer()
+	mb, err := r.reader.ReadMultiBuffer()
+	if r.metrics != nil && mb != nil {
+		r.metrics.bytesDown.Add(uint64(mb.Len()))
+	}
+	return mb, err
 }
 
 func (r *leasedReader) Interrupt() {
@@ -661,11 +718,15 @@ func (r *leasedReader) Interrupt() {
 }
 
 type leasedWriter struct {
-	writer buf.Writer
-	lease  *streamLease
+	writer  buf.Writer
+	lease   *streamLease
+	metrics *trafficMetrics
 }
 
 func (w *leasedWriter) WriteMultiBuffer(mb buf.MultiBuffer) error {
+	if w.metrics != nil && mb != nil {
+		w.metrics.bytesUp.Add(uint64(mb.Len()))
+	}
 	return w.writer.WriteMultiBuffer(mb)
 }
 
@@ -680,6 +741,7 @@ type forwardDispatcher struct {
 	nodeID     string
 	maxStreams uint32
 	active     *atomic.Int32
+	metrics    *trafficMetrics
 }
 
 func (f *forwardDispatcher) Type() interface{} {
@@ -751,9 +813,13 @@ func (f *forwardDispatcher) Dispatch(ctx context.Context, dest net.Destination) 
 		common.Interrupt(downR)
 		return nil, newError("tunnel peer is unavailable")
 	}
+	if f.metrics != nil {
+		f.metrics.total.Add(1)
+		f.metrics.lastStream.Store(time.Now().UnixNano())
+	}
 	lease := &streamLease{release: func() { f.active.Add(-1) }}
 	return &transport.Link{
-		Reader: &leasedReader{reader: downR, lease: lease},
-		Writer: &leasedWriter{writer: upW, lease: lease},
+		Reader: &leasedReader{reader: downR, lease: lease, metrics: f.metrics},
+		Writer: &leasedWriter{writer: upW, lease: lease, metrics: f.metrics},
 	}, nil
 }

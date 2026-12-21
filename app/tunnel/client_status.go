@@ -30,6 +30,11 @@ type ClientPairStatus struct {
 	LastError        string          `json:"lastError"`
 	LastErrorAt      string          `json:"lastErrorAt,omitempty"`
 	RecentErrors     []TunnelError   `json:"recentErrors"`
+	ActiveStreams    int64           `json:"activeStreams"`
+	TotalStreams     uint64          `json:"totalStreams"`
+	BytesUp          uint64          `json:"bytesUp"`
+	BytesDown        uint64          `json:"bytesDown"`
+	LastStreamAt     string          `json:"lastStreamAt,omitempty"`
 	Expose           []ClientService `json:"expose"`
 }
 
@@ -100,6 +105,32 @@ func (c *tunnelClient) recordClientError(channel string, err error) {
 	})
 }
 
+func (c *tunnelClient) beginStream() {
+	c.statusMu.Lock()
+	c.activeStreams++
+	c.totalStreams++
+	c.lastStreamAt = time.Now()
+	c.statusMu.Unlock()
+}
+
+func (c *tunnelClient) endStream() {
+	c.statusMu.Lock()
+	if c.activeStreams > 0 {
+		c.activeStreams--
+	}
+	c.statusMu.Unlock()
+}
+
+func (c *tunnelClient) addTraffic(up, down uint64) {
+	if up == 0 && down == 0 {
+		return
+	}
+	c.statusMu.Lock()
+	c.bytesUp += up
+	c.bytesDown += down
+	c.statusMu.Unlock()
+}
+
 func (c *tunnelClient) recordReconnect() {
 	pairID, nodeID := decodeTokenIdentity(c.cfg.Pair)
 	c.statusMu.Lock()
@@ -121,9 +152,17 @@ func (c *tunnelClient) snapshotStatus() ClientPairStatus {
 		Reconnects:       c.reconnects,
 		LastError:        c.lastError,
 		RecentErrors:     recentErrors,
+		ActiveStreams:    c.activeStreams,
+		TotalStreams:     c.totalStreams,
+		BytesUp:          c.bytesUp,
+		BytesDown:        c.bytesDown,
 	}
 	lastErrorAt := c.lastErrorAt
+	lastStreamAt := c.lastStreamAt
 	c.statusMu.Unlock()
+	if !lastStreamAt.IsZero() {
+		status.LastStreamAt = lastStreamAt.UTC().Format(time.RFC3339)
+	}
 	status.PairID, status.NodeID = decodeTokenIdentity(c.cfg.Pair)
 	status.Outbound = c.cfg.Outbound
 	if !lastErrorAt.IsZero() {

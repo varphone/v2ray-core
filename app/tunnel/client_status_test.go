@@ -30,6 +30,9 @@ func TestClientStatusSnapshotAndWrite(t *testing.T) {
 	client.setChannelConnected(channelForward, true)
 	client.recordReconnect()
 	client.recordClientError("forward", os.ErrNotExist)
+	client.beginStream()
+	client.addTraffic(12, 34)
+	client.endStream()
 	dir := t.TempDir()
 	statusFile := filepath.Join(dir, "status.json")
 	tunnelApp := &Tunnel{clients: []*tunnelClient{client}, statusFile: statusFile, statusStartedAt: time.Now()}
@@ -60,6 +63,9 @@ func TestClientStatusSnapshotAndWrite(t *testing.T) {
 	}
 	if len(pair.RecentErrors) != 1 || pair.RecentErrors[0].Code != "client_error" {
 		t.Fatalf("unexpected recent errors: %+v", pair.RecentErrors)
+	}
+	if pair.ActiveStreams != 0 || pair.TotalStreams != 1 || pair.BytesUp != 12 || pair.BytesDown != 34 || pair.LastStreamAt == "" {
+		t.Fatalf("unexpected traffic metrics: %+v", pair)
 	}
 	eventData, err := os.ReadFile(eventFile)
 	if err != nil {

@@ -54,6 +54,11 @@ type tunnelClient struct {
 	lastError        string
 	lastErrorAt      time.Time
 	recentErrors     []TunnelError
+	activeStreams    int64
+	totalStreams     uint64
+	bytesUp          uint64
+	bytesDown        uint64
+	lastStreamAt     time.Time
 }
 
 func newTunnelClient(ctx context.Context, om outbound.Manager, config *Config) (*tunnelClient, error) {
@@ -363,6 +368,33 @@ func (c *tunnelClient) forwardLoop() {
 	}
 }
 
+type meteredConn struct {
+	stdnet.Conn
+	client *tunnelClient
+	once   sync.Once
+}
+
+func (c *meteredConn) Read(p []byte) (int, error) {
+	n, err := c.Conn.Read(p)
+	if n > 0 {
+		c.client.addTraffic(0, uint64(n))
+	}
+	return n, err
+}
+
+func (c *meteredConn) Write(p []byte) (int, error) {
+	n, err := c.Conn.Write(p)
+	if n > 0 {
+		c.client.addTraffic(uint64(n), 0)
+	}
+	return n, err
+}
+
+func (c *meteredConn) Close() error {
+	c.once.Do(c.client.endStream)
+	return c.Conn.Close()
+}
+
 func (c *tunnelClient) acceptLoop(listener stdnet.Listener, entry forwardEntry) {
 	defer c.wg.Done()
 	for {
@@ -388,13 +420,15 @@ func (c *tunnelClient) handleForwardConn(conn stdnet.Conn, entry forwardEntry) {
 	if entry.peer != "" {
 		target = entry.peer + "." + entry.service
 	}
-	link := linkFromConn(conn)
+	c.beginStream()
+	metered := &meteredConn{Conn: conn, client: c}
+	link := linkFromConn(metered)
 	ctx := session.ContextWithOutbound(c.ctx, &session.Outbound{
 		Target: net.TCPDestination(net.DomainAddress(target), 0),
 	})
 	if !worker.Dispatch(ctx, link) {
 		closeLink(link)
-		_ = conn.Close()
+		_ = metered.Close()
 	}
 }
 

@@ -101,6 +101,8 @@ func (s *udpForwardSession) run() {
 		common.Interrupt(fromRemoteR)
 		return
 	}
+	s.client.beginStream()
+	defer s.client.endStream()
 	defer common.Close(toRemoteW)
 	defer common.Interrupt(fromRemoteR)
 
@@ -112,6 +114,7 @@ func (s *udpForwardSession) run() {
 			if err != nil {
 				return
 			}
+			s.client.addTraffic(0, uint64(len(payload)))
 			_, _ = s.conn.WriteToUDP(payload, s.source)
 		}
 	}()
@@ -130,6 +133,7 @@ func (s *udpForwardSession) run() {
 			if err := writeUDPFrame(toRemoteW, data); err != nil {
 				return
 			}
+			s.client.addTraffic(uint64(len(data)), 0)
 			if !idle.Stop() {
 				select {
 				case <-idle.C:

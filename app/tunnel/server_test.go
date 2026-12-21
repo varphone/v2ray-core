@@ -201,3 +201,33 @@ func TestServerRecentErrorsAndEventLog(t *testing.T) {
 		t.Fatalf("unexpected event log: %s", eventData)
 	}
 }
+
+func TestServerTrafficMetricWrappers(t *testing.T) {
+	metrics := &trafficMetrics{}
+	lease := &streamLease{release: func() {}}
+	upR, upW := pipe.New()
+	writer := &leasedWriter{writer: upW, lease: lease, metrics: metrics}
+	if err := writer.WriteMultiBuffer(buf.MergeBytes(nil, []byte("hello"))); err != nil {
+		t.Fatal(err)
+	}
+	upW.Close()
+	if metrics.bytesUp.Load() != 5 {
+		t.Fatalf("bytesUp=%d want 5", metrics.bytesUp.Load())
+	}
+	frame, err := upR.ReadMultiBuffer()
+	if err != nil || frame.Len() != 5 {
+		t.Fatalf("read frame: %v %v", frame, err)
+	}
+	downR, downW := pipe.New()
+	reader := &leasedReader{reader: downR, lease: lease, metrics: metrics}
+	if err := downW.WriteMultiBuffer(buf.MergeBytes(nil, []byte("world!"))); err != nil {
+		t.Fatal(err)
+	}
+	result, err := reader.ReadMultiBuffer()
+	if err != nil || result.Len() != 6 {
+		t.Fatalf("read metered: %v %v", result, err)
+	}
+	if metrics.bytesDown.Load() != 6 {
+		t.Fatalf("bytesDown=%d want 6", metrics.bytesDown.Load())
+	}
+}
