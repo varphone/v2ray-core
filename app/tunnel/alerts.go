@@ -33,6 +33,7 @@ type alertPayload struct {
 type alertManager struct {
 	webhook     string
 	secret      string
+	silenceFile string
 	minInterval time.Duration
 	client      *http.Client
 
@@ -41,7 +42,7 @@ type alertManager struct {
 	active map[string]bool
 }
 
-func newAlertManager(webhook string, minIntervalSeconds uint32, secret string) (*alertManager, error) {
+func newAlertManager(webhook string, minIntervalSeconds uint32, secret, silenceFile string) (*alertManager, error) {
 	if webhook == "" {
 		return nil, nil
 	}
@@ -55,6 +56,7 @@ func newAlertManager(webhook string, minIntervalSeconds uint32, secret string) (
 	return &alertManager{
 		webhook:     webhook,
 		secret:      secret,
+		silenceFile: silenceFile,
 		minInterval: time.Duration(minIntervalSeconds) * time.Second,
 		client:      &http.Client{Timeout: 5 * time.Second},
 		last:        make(map[string]time.Time),
@@ -64,6 +66,9 @@ func newAlertManager(webhook string, minIntervalSeconds uint32, secret string) (
 
 func (a *alertManager) Notify(role, code, pairID, nodeID, service, message string) {
 	if a == nil || a.webhook == "" {
+		return
+	}
+	if a.isSilenced(role, code, pairID, nodeID, service, time.Now()) {
 		return
 	}
 	key := strings.Join([]string{role, code, pairID, nodeID, service}, "|")
@@ -87,6 +92,13 @@ func (a *alertManager) Resolve(role, code, pairID, nodeID, service string) {
 		return
 	}
 	key := strings.Join([]string{role, code, pairID, nodeID, service}, "|")
+	if a.isSilenced(role, code, pairID, nodeID, service, time.Now()) {
+		a.mu.Lock()
+		delete(a.active, key)
+		delete(a.last, key)
+		a.mu.Unlock()
+		return
+	}
 	a.mu.Lock()
 	if !a.active[key] {
 		a.mu.Unlock()
@@ -96,6 +108,38 @@ func (a *alertManager) Resolve(role, code, pairID, nodeID, service string) {
 	delete(a.last, key)
 	a.mu.Unlock()
 	a.send(role, code, pairID, nodeID, service, "resolved", "condition resolved")
+}
+
+func (a *alertManager) isSilenced(role, code, pairID, nodeID, service string, now time.Time) bool {
+	if a == nil || a.silenceFile == "" {
+		return false
+	}
+	data, err := os.ReadFile(a.silenceFile)
+	if err != nil {
+		return false
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) < 4 {
+			continue
+		}
+		match := func(pattern, value string) bool { return pattern == "*" || pattern == value }
+		if !match(fields[0], pairID) || !match(fields[1], nodeID) || !match(fields[2], service) || !match(fields[3], code) {
+			continue
+		}
+		if len(fields) >= 5 {
+			until, err := time.Parse(time.RFC3339, fields[4])
+			if err != nil || !now.Before(until) {
+				continue
+			}
+		}
+		return true
+	}
+	return false
 }
 
 func (a *alertManager) send(role, code, pairID, nodeID, service, action, message string) {

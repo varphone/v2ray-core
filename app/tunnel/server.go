@@ -103,7 +103,7 @@ func newTunnelServer(ctx context.Context, om outbound.Manager, config *Config) (
 	if maxStreams == 0 {
 		maxStreams = 64
 	}
-	alerts, err := newAlertManager(config.AlertWebhook, config.AlertMinIntervalSeconds, config.AlertWebhookSecret)
+	alerts, err := newAlertManager(config.AlertWebhook, config.AlertMinIntervalSeconds, config.AlertWebhookSecret, config.AlertSilenceFile)
 	if err != nil {
 		return nil, err
 	}

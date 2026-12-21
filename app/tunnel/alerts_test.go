@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
 	"time"
 )
@@ -47,16 +48,16 @@ func TestAlertManagerNotifyThrottle(t *testing.T) {
 }
 
 func TestNewAlertManagerValidation(t *testing.T) {
-	if manager, err := newAlertManager("", 0, ""); err != nil || manager != nil {
+	if manager, err := newAlertManager("", 0, "", ""); err != nil || manager != nil {
 		t.Fatalf("empty webhook: %v %v", manager, err)
 	}
-	if _, err := newAlertManager("not-a-url", 60, ""); err == nil {
+	if _, err := newAlertManager("not-a-url", 60, "", ""); err == nil {
 		t.Fatal("invalid webhook URL was accepted")
 	}
-	if _, err := newAlertManager("ftp://example.com/hook", 60, ""); err == nil {
+	if _, err := newAlertManager("ftp://example.com/hook", 60, "", ""); err == nil {
 		t.Fatal("non-http webhook URL was accepted")
 	}
-	if manager, err := newAlertManager("https://example.com/hook", 0, ""); err != nil || manager == nil || manager.minInterval != time.Minute {
+	if manager, err := newAlertManager("https://example.com/hook", 0, "", ""); err != nil || manager == nil || manager.minInterval != time.Minute {
 		t.Fatalf("default interval: %+v %v", manager, err)
 	}
 }
@@ -92,5 +93,28 @@ func TestAlertManagerResolveAndSignature(t *testing.T) {
 	case extra := <-requests:
 		t.Fatalf("unexpected duplicate resolve: %+v", extra)
 	case <-time.After(100 * time.Millisecond):
+	}
+}
+
+func TestAlertSilenceRules(t *testing.T) {
+	dir := t.TempDir()
+	path := dir + "/silence"
+	content := "# comment\npair-a node-1 web peer_offline\n* * * acl_denied 2030-01-01T00:00:00Z\npair-expired * * peer_unavailable 2020-01-01T00:00:00Z\n"
+	if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+		t.Fatal(err)
+	}
+	manager := &alertManager{silenceFile: path}
+	now := time.Now()
+	if !manager.isSilenced("server", "peer_offline", "pair-a", "node-1", "web", now) {
+		t.Fatal("exact silence rule did not match")
+	}
+	if manager.isSilenced("server", "peer_offline", "pair-a", "node-1", "ssh", now) {
+		t.Fatal("silence rule matched a different service")
+	}
+	if !manager.isSilenced("client", "acl_denied", "anything", "node", "", now) {
+		t.Fatal("wildcard silence rule did not match")
+	}
+	if manager.isSilenced("server", "peer_unavailable", "pair-expired", "node", "web", now) {
+		t.Fatal("expired silence rule still matched")
 	}
 }

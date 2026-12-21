@@ -82,6 +82,7 @@ func buildClientConfigs(config *Config) ([]*Config, error) {
 			AlertWebhook:            config.AlertWebhook,
 			AlertMinIntervalSeconds: config.AlertMinIntervalSeconds,
 			AlertWebhookSecret:      config.AlertWebhookSecret,
+			AlertSilenceFile:        config.AlertSilenceFile,
 		})
 	}
 	return configs, nil

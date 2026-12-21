@@ -56,6 +56,7 @@ type ConfigGenerationOptions struct {
 	AlertWebhook                string
 	AlertMinIntervalSeconds     uint32
 	AlertWebhookSecret          string
+	AlertSilenceFile            string
 	ExistingTokens              map[string]string
 	ExistingFiles               map[string][]byte
 }
@@ -476,6 +477,9 @@ func GenerateConfigsDetailed(spec *ConfigSpec, opts ConfigGenerationOptions) (*G
 				tunnelConfig["alertWebhookSecret"] = opts.AlertWebhookSecret
 			}
 		}
+		if opts.AlertSilenceFile != "" {
+			tunnelConfig["alertSilenceFile"] = opts.AlertSilenceFile
+		}
 		if err := writeConfig(name, name+".json", tunnelConfig, pairsInfo, listeners); err != nil {
 			return nil, err
 		}
@@ -514,6 +518,9 @@ func GenerateConfigsDetailed(spec *ConfigSpec, opts ConfigGenerationOptions) (*G
 			if opts.AlertWebhookSecret != "" {
 				tunnelConfig["alertWebhookSecret"] = opts.AlertWebhookSecret
 			}
+		}
+		if opts.AlertSilenceFile != "" {
+			tunnelConfig["alertSilenceFile"] = opts.AlertSilenceFile
 		}
 		pairsInfo := []GeneratedPairInfo{{
 			PairID: device.PairID, NodeID: device.NodeID, ExpiresAt: formatTokenExpiry(entry.expiresAt), TokenReused: entry.tokenReused,
