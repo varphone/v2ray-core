@@ -48,16 +48,16 @@ func TestAlertManagerNotifyThrottle(t *testing.T) {
 }
 
 func TestNewAlertManagerValidation(t *testing.T) {
-	if manager, err := newAlertManager("", 0, "", ""); err != nil || manager != nil {
+	if manager, err := newAlertManager("", 0, "", "", nil, 0); err != nil || manager != nil {
 		t.Fatalf("empty webhook: %v %v", manager, err)
 	}
-	if _, err := newAlertManager("not-a-url", 60, "", ""); err == nil {
+	if _, err := newAlertManager("not-a-url", 60, "", "", nil, 0); err == nil {
 		t.Fatal("invalid webhook URL was accepted")
 	}
-	if _, err := newAlertManager("ftp://example.com/hook", 60, "", ""); err == nil {
+	if _, err := newAlertManager("ftp://example.com/hook", 60, "", "", nil, 0); err == nil {
 		t.Fatal("non-http webhook URL was accepted")
 	}
-	if manager, err := newAlertManager("https://example.com/hook", 0, "", ""); err != nil || manager == nil || manager.minInterval != time.Minute {
+	if manager, err := newAlertManager("https://example.com/hook", 0, "", "", nil, 0); err != nil || manager == nil || manager.minInterval != time.Minute {
 		t.Fatalf("default interval: %+v %v", manager, err)
 	}
 }
@@ -116,5 +116,57 @@ func TestAlertSilenceRules(t *testing.T) {
 	}
 	if manager.isSilenced("server", "peer_unavailable", "pair-expired", "node", "web", now) {
 		t.Fatal("expired silence rule still matched")
+	}
+}
+
+func TestAlertThresholdAndHeaders(t *testing.T) {
+	type captured struct {
+		payload alertPayload
+		header  string
+	}
+	requests := make(chan captured, 4)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload alertPayload
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Errorf("decode: %v", err)
+		}
+		requests <- captured{payload: payload, header: r.Header.Get("X-Custom")}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+	manager := &alertManager{webhook: server.URL, headers: map[string]string{"X-Custom": "abc"}, threshold: 3, minInterval: time.Hour, client: server.Client(), last: make(map[string]time.Time), active: make(map[string]bool), counts: make(map[string]int)}
+	manager.Notify("server", "peer_offline", "pair-a", "node-1", "web", "first")
+	manager.Notify("server", "peer_offline", "pair-a", "node-1", "web", "second")
+	select {
+	case extra := <-requests:
+		t.Fatalf("alert fired before threshold: %+v", extra)
+	case <-time.After(100 * time.Millisecond):
+	}
+	manager.Notify("server", "peer_offline", "pair-a", "node-1", "web", "third")
+	select {
+	case alert := <-requests:
+		if alert.payload.Action != "firing" || alert.payload.Message != "third" || alert.header != "abc" {
+			t.Fatalf("unexpected alert: %+v", alert)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("alert did not fire at threshold")
+	}
+	manager.Resolve("server", "peer_offline", "pair-a", "node-1", "web")
+	select {
+	case alert := <-requests:
+		if alert.payload.Action != "resolved" {
+			t.Fatalf("unexpected resolve: %+v", alert)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("resolved alert not sent")
+	}
+}
+
+func TestAlertManagerRejectsInvalidHeaders(t *testing.T) {
+	if _, err := newAlertManager("https://example.com/hook", 60, "", "", map[string]string{"Bad:Name": "value"}, 0); err == nil {
+		t.Fatal("invalid header name was accepted")
+	}
+	if _, err := newAlertManager("https://example.com/hook", 60, "", "", map[string]string{"X-Test": "line\nvalue"}, 0); err == nil {
+		t.Fatal("newline header value was accepted")
 	}
 }

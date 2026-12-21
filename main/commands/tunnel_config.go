@@ -16,7 +16,7 @@ import (
 
 var CmdTunnelConfig = &base.Command{
 	CustomFlags: true,
-	UsageLine:   "{{.Exec}} tunnel-config [-spec file] [-out dir] [-auth-key key] [-tunnel-uuid uuid] [-server host] [-port 443] [-path /tunnel] [-ttl 8760h] [-status-file file] [-event-log-file file] [-metrics-history-file file] [-event-log-retention-days n] [-metrics-history-retention-days n] [-alert-webhook url] [-alert-min-interval-seconds n] [-alert-webhook-secret s] [-alert-silence-file file] [-force] [-dry-run] [-reconcile] [-json]",
+	UsageLine:   "{{.Exec}} tunnel-config [-spec file] [-out dir] [-auth-key key] [-tunnel-uuid uuid] [-server host] [-port 443] [-path /tunnel] [-ttl 8760h] [-status-file file] [-event-log-file file] [-metrics-history-file file] [-event-log-retention-days n] [-metrics-history-retention-days n] [-alert-webhook url] [-alert-min-interval-seconds n] [-alert-webhook-secret s] [-alert-silence-file file] [-alert-header name=value]... [-alert-threshold n] [-force] [-dry-run] [-reconcile] [-json]",
 	Short:       "generate batch tunnel client configurations",
 	Long: `Generate one ready-to-use client configuration per device from a JSON spec.
 
@@ -32,6 +32,24 @@ tokens and update only changed configs, and -json for machine-readable
 output. A secret-free manifest.json is written next to generated configs.
 `,
 	Run: executeTunnelConfig,
+}
+
+type tunnelAlertHeaderFlag struct {
+	values map[string]string
+}
+
+func (f *tunnelAlertHeaderFlag) String() string { return "" }
+
+func (f *tunnelAlertHeaderFlag) Set(value string) error {
+	key, val, found := strings.Cut(value, "=")
+	if !found || strings.TrimSpace(key) == "" {
+		return fmt.Errorf("invalid alert header, expected name=value: %s", value)
+	}
+	if f.values == nil {
+		f.values = make(map[string]string)
+	}
+	f.values[strings.TrimSpace(key)] = val
+	return nil
 }
 
 type tunnelConfigFileOutput struct {
@@ -60,6 +78,9 @@ func executeTunnelConfig(cmd *base.Command, args []string) {
 	alertMinIntervalSeconds := cmd.Flag.Int("alert-min-interval-seconds", 60, "")
 	alertWebhookSecret := cmd.Flag.String("alert-webhook-secret", "", "")
 	alertSilenceFile := cmd.Flag.String("alert-silence-file", "", "")
+	alertHeaders := &tunnelAlertHeaderFlag{values: make(map[string]string)}
+	cmd.Flag.Var(alertHeaders, "alert-header", "")
+	alertThreshold := cmd.Flag.Int("alert-threshold", 1, "")
 	force := cmd.Flag.Bool("force", false, "")
 	dryRun := cmd.Flag.Bool("dry-run", false, "")
 	reconcile := cmd.Flag.Bool("reconcile", false, "")
@@ -147,6 +168,8 @@ func executeTunnelConfig(cmd *base.Command, args []string) {
 		AlertMinIntervalSeconds:     uint32(*alertMinIntervalSeconds),
 		AlertWebhookSecret:          *alertWebhookSecret,
 		AlertSilenceFile:            *alertSilenceFile,
+		AlertWebhookHeaders:         alertHeaders.values,
+		AlertThreshold:              uint32(*alertThreshold),
 		ExistingTokens:              existingTokens,
 		ExistingFiles:               existingFiles,
 	})

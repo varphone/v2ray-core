@@ -155,9 +155,17 @@ func tunnelMCPCallConfig(arguments map[string]interface{}) map[string]interface{
 	for flag, key := range map[string]string{
 		"server": "server", "port": "port", "path": "path", "ttl": "ttl",
 		"status-file": "statusFile", "event-log-file": "eventLogFile", "metrics-history-file": "metricsHistoryFile",
-		"alert-webhook": "alertWebhook", "alert-min-interval-seconds": "alertMinIntervalSeconds", "alert-webhook-secret": "alertWebhookSecret", "alert-silence-file": "alertSilenceFile",
+		"alert-webhook": "alertWebhook", "alert-min-interval-seconds": "alertMinIntervalSeconds", "alert-webhook-secret": "alertWebhookSecret", "alert-silence-file": "alertSilenceFile", "alert-threshold": "alertThreshold",
+		"event-log-retention-days": "eventLogRetentionDays", "metrics-history-retention-days": "metricsHistoryRetentionDays",
 	} {
 		args = tunnelMCPAppendFlag(args, flag, tunnelMCPArgString(arguments, key))
+	}
+	if headers, ok := arguments["alertWebhookHeaders"].(map[string]interface{}); ok {
+		for key, value := range headers {
+			if headerValue, ok := value.(string); ok {
+				args = append(args, "-alert-header="+key+"="+headerValue)
+			}
+		}
 	}
 	if tunnelMCPArgBool(arguments, "dryRun") {
 		args = append(args, "-dry-run")
@@ -207,20 +215,28 @@ func tunnelMCPTools() []map[string]interface{} {
 			"aggregate": tunnelMCPStringProp("Optional bucket size: hour, day, or a Go duration."),
 		}),
 		tunnelMCPTool("tunnel_config", "Generate or reconcile tunnel client configurations locally. Auth key and tunnel UUID use environment variables and are not placed in argv; not available with -ssh.", map[string]interface{}{
-			"spec":               tunnelMCPStringProp("Device spec JSON path, or - for stdin (stdin is not available through this tool)."),
-			"out":                tunnelMCPStringProp("Output directory."),
-			"authKey":            tunnelMCPStringProp("Tunnel auth key."),
-			"tunnelUuid":         tunnelMCPStringProp("Tunnel VMess UUID."),
-			"server":             tunnelMCPStringProp("Relay server hostname."),
-			"port":               tunnelMCPStringProp("Relay server port."),
-			"path":               tunnelMCPStringProp("WebSocket path."),
-			"ttl":                tunnelMCPStringProp("Default token TTL."),
-			"statusFile":         tunnelMCPStringProp("Client status file path."),
-			"eventLogFile":       tunnelMCPStringProp("Client event log path."),
-			"metricsHistoryFile": tunnelMCPStringProp("Client metrics history path."),
-			"dryRun":             tunnelMCPBoolProp("Plan without writing files."),
-			"reconcile":          tunnelMCPBoolProp("Reuse existing tokens and update only changed configs."),
-			"force":              tunnelMCPBoolProp("Overwrite existing files."),
+			"spec":                        tunnelMCPStringProp("Device spec JSON path, or - for stdin (stdin is not available through this tool)."),
+			"out":                         tunnelMCPStringProp("Output directory."),
+			"authKey":                     tunnelMCPStringProp("Tunnel auth key."),
+			"tunnelUuid":                  tunnelMCPStringProp("Tunnel VMess UUID."),
+			"server":                      tunnelMCPStringProp("Relay server hostname."),
+			"port":                        tunnelMCPStringProp("Relay server port."),
+			"path":                        tunnelMCPStringProp("WebSocket path."),
+			"ttl":                         tunnelMCPStringProp("Default token TTL."),
+			"statusFile":                  tunnelMCPStringProp("Client status file path."),
+			"eventLogFile":                tunnelMCPStringProp("Client event log path."),
+			"metricsHistoryFile":          tunnelMCPStringProp("Client metrics history path."),
+			"eventLogRetentionDays":       tunnelMCPStringProp("Event log retention days."),
+			"metricsHistoryRetentionDays": tunnelMCPStringProp("Metrics history retention days."),
+			"alertWebhook":                tunnelMCPStringProp("Optional alert webhook URL. Stored only in the generated config."),
+			"alertMinIntervalSeconds":     tunnelMCPStringProp("Minimum seconds between identical alerts."),
+			"alertWebhookSecret":          tunnelMCPStringProp("Optional HMAC secret for X-V2Ray-Signature. Stored only in the generated config."),
+			"alertSilenceFile":            tunnelMCPStringProp("Optional alert silence rule file."),
+			"alertWebhookHeaders":         map[string]interface{}{"type": "object", "additionalProperties": map[string]interface{}{"type": "string"}, "description": "Optional custom webhook request headers."},
+			"alertThreshold":              tunnelMCPStringProp("Number of consecutive errors before firing an alert."),
+			"dryRun":                      tunnelMCPBoolProp("Plan without writing files."),
+			"reconcile":                   tunnelMCPBoolProp("Reuse existing tokens and update only changed configs."),
+			"force":                       tunnelMCPBoolProp("Overwrite existing files."),
 		}, "spec", "out"),
 		tunnelMCPTool("tunnel_doctor", "Run read-only diagnostics on a tunnel config file.", map[string]interface{}{
 			"config":      tunnelMCPStringProp("V2Ray config JSON path."),

@@ -34,17 +34,25 @@ type alertManager struct {
 	webhook     string
 	secret      string
 	silenceFile string
+	headers     map[string]string
+	threshold   int
 	minInterval time.Duration
 	client      *http.Client
 
 	mu     sync.Mutex
 	last   map[string]time.Time
 	active map[string]bool
+	counts map[string]int
 }
 
-func newAlertManager(webhook string, minIntervalSeconds uint32, secret, silenceFile string) (*alertManager, error) {
+func newAlertManager(webhook string, minIntervalSeconds uint32, secret, silenceFile string, headers map[string]string, threshold uint32) (*alertManager, error) {
 	if webhook == "" {
 		return nil, nil
+	}
+	for name, value := range headers {
+		if strings.TrimSpace(name) == "" || strings.ContainsAny(name, "\r\n:") || strings.ContainsAny(value, "\r\n") {
+			return nil, newError("invalid tunnel alertWebhookHeaders")
+		}
 	}
 	parsed, err := url.Parse(webhook)
 	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
@@ -53,14 +61,20 @@ func newAlertManager(webhook string, minIntervalSeconds uint32, secret, silenceF
 	if minIntervalSeconds == 0 {
 		minIntervalSeconds = 60
 	}
+	if threshold == 0 {
+		threshold = 1
+	}
 	return &alertManager{
 		webhook:     webhook,
 		secret:      secret,
 		silenceFile: silenceFile,
+		headers:     headers,
+		threshold:   int(threshold),
 		minInterval: time.Duration(minIntervalSeconds) * time.Second,
 		client:      &http.Client{Timeout: 5 * time.Second},
 		last:        make(map[string]time.Time),
 		active:      make(map[string]bool),
+		counts:      make(map[string]int),
 	}, nil
 }
 
@@ -74,6 +88,18 @@ func (a *alertManager) Notify(role, code, pairID, nodeID, service, message strin
 	key := strings.Join([]string{role, code, pairID, nodeID, service}, "|")
 	now := time.Now()
 	a.mu.Lock()
+	if a.counts == nil {
+		a.counts = make(map[string]int)
+	}
+	a.counts[key]++
+	threshold := a.threshold
+	if threshold <= 0 {
+		threshold = 1
+	}
+	if a.counts[key] < threshold {
+		a.mu.Unlock()
+		return
+	}
 	if last, found := a.last[key]; found && now.Sub(last) < a.minInterval {
 		a.mu.Unlock()
 		return
@@ -96,16 +122,19 @@ func (a *alertManager) Resolve(role, code, pairID, nodeID, service string) {
 		a.mu.Lock()
 		delete(a.active, key)
 		delete(a.last, key)
+		delete(a.counts, key)
 		a.mu.Unlock()
 		return
 	}
 	a.mu.Lock()
 	if !a.active[key] {
+		delete(a.counts, key)
 		a.mu.Unlock()
 		return
 	}
 	delete(a.active, key)
 	delete(a.last, key)
+	delete(a.counts, key)
 	a.mu.Unlock()
 	a.send(role, code, pairID, nodeID, service, "resolved", "condition resolved")
 }
@@ -165,6 +194,9 @@ func (a *alertManager) send(role, code, pairID, nodeID, service, action, message
 		request, err := http.NewRequest(http.MethodPost, webhook, bytes.NewReader(body))
 		if err != nil {
 			return
+		}
+		for name, value := range a.headers {
+			request.Header.Set(name, value)
 		}
 		request.Header.Set("Content-Type", "application/json")
 		request.Header.Set("User-Agent", "v2ray-tunnel-alert")

@@ -258,6 +258,8 @@ type Config struct {
 	AlertMinIntervalSeconds     uint32                 `protobuf:"varint,20,opt,name=alert_min_interval_seconds,json=alertMinIntervalSeconds,proto3" json:"alert_min_interval_seconds,omitempty"`
 	AlertWebhookSecret          string                 `protobuf:"bytes,21,opt,name=alert_webhook_secret,json=alertWebhookSecret,proto3" json:"alert_webhook_secret,omitempty"`
 	AlertSilenceFile            string                 `protobuf:"bytes,22,opt,name=alert_silence_file,json=alertSilenceFile,proto3" json:"alert_silence_file,omitempty"`
+	AlertWebhookHeaders         map[string]string      `protobuf:"bytes,23,rep,name=alert_webhook_headers,json=alertWebhookHeaders,proto3" json:"alert_webhook_headers,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	AlertThreshold              uint32                 `protobuf:"varint,24,opt,name=alert_threshold,json=alertThreshold,proto3" json:"alert_threshold,omitempty"`
 	unknownFields               protoimpl.UnknownFields
 	sizeCache                   protoimpl.SizeCache
 }
@@ -446,6 +448,20 @@ func (x *Config) GetAlertSilenceFile() string {
 	return ""
 }
 
+func (x *Config) GetAlertWebhookHeaders() map[string]string {
+	if x != nil {
+		return x.AlertWebhookHeaders
+	}
+	return nil
+}
+
+func (x *Config) GetAlertThreshold() uint32 {
+	if x != nil {
+		return x.AlertThreshold
+	}
+	return 0
+}
+
 var File_app_tunnel_config_proto protoreflect.FileDescriptor
 
 const file_app_tunnel_config_proto_rawDesc = "" +
@@ -467,7 +483,7 @@ const file_app_tunnel_config_proto_rawDesc = "" +
 	"\x04pair\x18\x01 \x01(\tR\x04pair\x12\x1a\n" +
 	"\boutbound\x18\x02 \x01(\tR\boutbound\x12;\n" +
 	"\x06expose\x18\x03 \x03(\v2#.v2ray.core.app.tunnel.ExposeConfigR\x06expose\x12@\n" +
-	"\bforwards\x18\x04 \x03(\v2$.v2ray.core.app.tunnel.ForwardConfigR\bforwards\"\xf0\a\n" +
+	"\bforwards\x18\x04 \x03(\v2$.v2ray.core.app.tunnel.ForwardConfigR\bforwards\"\xcd\t\n" +
 	"\x06Config\x12\x12\n" +
 	"\x04role\x18\x01 \x01(\tR\x04role\x12\x12\n" +
 	"\x04pair\x18\x02 \x01(\tR\x04pair\x12\x1a\n" +
@@ -492,7 +508,12 @@ const file_app_tunnel_config_proto_rawDesc = "" +
 	"\ralert_webhook\x18\x13 \x01(\tR\falertWebhook\x12;\n" +
 	"\x1aalert_min_interval_seconds\x18\x14 \x01(\rR\x17alertMinIntervalSeconds\x120\n" +
 	"\x14alert_webhook_secret\x18\x15 \x01(\tR\x12alertWebhookSecret\x12,\n" +
-	"\x12alert_silence_file\x18\x16 \x01(\tR\x10alertSilenceFile:\x15\x82\xb5\x18\x11\n" +
+	"\x12alert_silence_file\x18\x16 \x01(\tR\x10alertSilenceFile\x12j\n" +
+	"\x15alert_webhook_headers\x18\x17 \x03(\v26.v2ray.core.app.tunnel.Config.AlertWebhookHeadersEntryR\x13alertWebhookHeaders\x12'\n" +
+	"\x0falert_threshold\x18\x18 \x01(\rR\x0ealertThreshold\x1aF\n" +
+	"\x18AlertWebhookHeadersEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01:\x15\x82\xb5\x18\x11\n" +
 	"\aservice\x12\x06tunnelB`\n" +
 	"\x19com.v2ray.core.app.tunnelP\x01Z)github.com/v2fly/v2ray-core/v5/app/tunnel\xaa\x02\x15V2Ray.Core.App.Tunnelb\x06proto3"
 
@@ -508,12 +529,13 @@ func file_app_tunnel_config_proto_rawDescGZIP() []byte {
 	return file_app_tunnel_config_proto_rawDescData
 }
 
-var file_app_tunnel_config_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
+var file_app_tunnel_config_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
 var file_app_tunnel_config_proto_goTypes = []any{
 	(*ExposeConfig)(nil),  // 0: v2ray.core.app.tunnel.ExposeConfig
 	(*ForwardConfig)(nil), // 1: v2ray.core.app.tunnel.ForwardConfig
 	(*PairConfig)(nil),    // 2: v2ray.core.app.tunnel.PairConfig
 	(*Config)(nil),        // 3: v2ray.core.app.tunnel.Config
+	nil,                   // 4: v2ray.core.app.tunnel.Config.AlertWebhookHeadersEntry
 }
 var file_app_tunnel_config_proto_depIdxs = []int32{
 	0, // 0: v2ray.core.app.tunnel.PairConfig.expose:type_name -> v2ray.core.app.tunnel.ExposeConfig
@@ -521,11 +543,12 @@ var file_app_tunnel_config_proto_depIdxs = []int32{
 	0, // 2: v2ray.core.app.tunnel.Config.expose:type_name -> v2ray.core.app.tunnel.ExposeConfig
 	1, // 3: v2ray.core.app.tunnel.Config.forwards:type_name -> v2ray.core.app.tunnel.ForwardConfig
 	2, // 4: v2ray.core.app.tunnel.Config.pairs:type_name -> v2ray.core.app.tunnel.PairConfig
-	5, // [5:5] is the sub-list for method output_type
-	5, // [5:5] is the sub-list for method input_type
-	5, // [5:5] is the sub-list for extension type_name
-	5, // [5:5] is the sub-list for extension extendee
-	0, // [0:5] is the sub-list for field type_name
+	4, // 5: v2ray.core.app.tunnel.Config.alert_webhook_headers:type_name -> v2ray.core.app.tunnel.Config.AlertWebhookHeadersEntry
+	6, // [6:6] is the sub-list for method output_type
+	6, // [6:6] is the sub-list for method input_type
+	6, // [6:6] is the sub-list for extension type_name
+	6, // [6:6] is the sub-list for extension extendee
+	0, // [0:6] is the sub-list for field type_name
 }
 
 func init() { file_app_tunnel_config_proto_init() }
@@ -539,7 +562,7 @@ func file_app_tunnel_config_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_app_tunnel_config_proto_rawDesc), len(file_app_tunnel_config_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   4,
+			NumMessages:   5,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

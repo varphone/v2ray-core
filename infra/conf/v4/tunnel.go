@@ -51,6 +51,8 @@ type TunnelConfig struct {
 	AlertMinIntervalSeconds     uint32                `json:"alertMinIntervalSeconds"`
 	AlertWebhookSecret          string                `json:"alertWebhookSecret"`
 	AlertSilenceFile            string                `json:"alertSilenceFile"`
+	AlertWebhookHeaders         map[string]string     `json:"alertWebhookHeaders"`
+	AlertThreshold              uint32                `json:"alertThreshold"`
 }
 
 func (c *TunnelConfig) Build() (proto.Message, error) {
@@ -74,6 +76,8 @@ func (c *TunnelConfig) Build() (proto.Message, error) {
 		AlertMinIntervalSeconds:     c.AlertMinIntervalSeconds,
 		AlertWebhookSecret:          c.AlertWebhookSecret,
 		AlertSilenceFile:            c.AlertSilenceFile,
+		AlertWebhookHeaders:         c.AlertWebhookHeaders,
+		AlertThreshold:              c.AlertThreshold,
 	}
 	for _, p := range c.Pairs {
 		pairConfig := &tunnel.PairConfig{Pair: p.Pair, Outbound: p.Outbound}
