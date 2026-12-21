@@ -22,7 +22,7 @@ func TestAlertManagerNotifyThrottle(t *testing.T) {
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer server.Close()
-	manager := &alertManager{webhook: server.URL, minInterval: time.Hour, client: server.Client(), last: make(map[string]time.Time)}
+	manager := &alertManager{webhook: server.URL, minInterval: time.Hour, client: server.Client(), last: make(map[string]time.Time), active: make(map[string]bool)}
 	manager.Notify("server", "peer_offline", "pair-a", "node-1", "web", "peer is offline")
 	manager.Notify("server", "peer_offline", "pair-a", "node-1", "web", "peer is offline again")
 	select {
@@ -47,16 +47,50 @@ func TestAlertManagerNotifyThrottle(t *testing.T) {
 }
 
 func TestNewAlertManagerValidation(t *testing.T) {
-	if manager, err := newAlertManager("", 0); err != nil || manager != nil {
+	if manager, err := newAlertManager("", 0, ""); err != nil || manager != nil {
 		t.Fatalf("empty webhook: %v %v", manager, err)
 	}
-	if _, err := newAlertManager("not-a-url", 60); err == nil {
+	if _, err := newAlertManager("not-a-url", 60, ""); err == nil {
 		t.Fatal("invalid webhook URL was accepted")
 	}
-	if _, err := newAlertManager("ftp://example.com/hook", 60); err == nil {
+	if _, err := newAlertManager("ftp://example.com/hook", 60, ""); err == nil {
 		t.Fatal("non-http webhook URL was accepted")
 	}
-	if manager, err := newAlertManager("https://example.com/hook", 0); err != nil || manager == nil || manager.minInterval != time.Minute {
+	if manager, err := newAlertManager("https://example.com/hook", 0, ""); err != nil || manager == nil || manager.minInterval != time.Minute {
 		t.Fatalf("default interval: %+v %v", manager, err)
+	}
+}
+
+func TestAlertManagerResolveAndSignature(t *testing.T) {
+	type captured struct {
+		payload alertPayload
+		sig     string
+	}
+	requests := make(chan captured, 4)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload alertPayload
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Errorf("decode: %v", err)
+		}
+		requests <- captured{payload: payload, sig: r.Header.Get("X-V2Ray-Signature")}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+	manager := &alertManager{webhook: server.URL, secret: "test-secret", minInterval: time.Hour, client: server.Client(), last: make(map[string]time.Time), active: make(map[string]bool)}
+	manager.Notify("server", "peer_offline", "pair-a", "node-1", "web", "peer is offline")
+	first := <-requests
+	if first.payload.Action != "firing" || first.sig == "" {
+		t.Fatalf("unexpected firing alert: %+v", first)
+	}
+	manager.Resolve("server", "peer_offline", "pair-a", "node-1", "web")
+	second := <-requests
+	if second.payload.Action != "resolved" || second.sig == "" {
+		t.Fatalf("unexpected resolved alert: %+v", second)
+	}
+	manager.Resolve("server", "peer_offline", "pair-a", "node-1", "web")
+	select {
+	case extra := <-requests:
+		t.Fatalf("unexpected duplicate resolve: %+v", extra)
+	case <-time.After(100 * time.Millisecond):
 	}
 }

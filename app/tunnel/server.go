@@ -103,7 +103,7 @@ func newTunnelServer(ctx context.Context, om outbound.Manager, config *Config) (
 	if maxStreams == 0 {
 		maxStreams = 64
 	}
-	alerts, err := newAlertManager(config.AlertWebhook, config.AlertMinIntervalSeconds)
+	alerts, err := newAlertManager(config.AlertWebhook, config.AlertMinIntervalSeconds, config.AlertWebhookSecret)
 	if err != nil {
 		return nil, err
 	}
@@ -569,6 +569,9 @@ func (s *tunnelServer) registerReverse(ctx context.Context, payload *TokenPayloa
 	if old != nil && old.worker != nil {
 		_ = old.worker.Close()
 	}
+	for _, code := range []string{"node_revoked", "pair_limit_reached", "node_limit_reached"} {
+		s.alerts.Resolve("server", code, payload.PairID, payload.NodeID, "")
+	}
 }
 
 func (s *tunnelServer) registerForward(ctx context.Context, payload *TokenPayload, link *transport.Link) {
@@ -644,6 +647,9 @@ func (s *tunnelServer) registerForward(ctx context.Context, payload *TokenPayloa
 	}
 	pairNodes[payload.NodeID] = append(activeChannels, &forwardChannel{worker: worker, dispatcher: dispatcher, payload: payload})
 	s.access.Unlock()
+	for _, code := range []string{"node_revoked", "forward_channel_limit"} {
+		s.alerts.Resolve("server", code, payload.PairID, payload.NodeID, "")
+	}
 }
 
 func (s *tunnelServer) getForwardStreamCounter(pairID, nodeID string) *atomic.Int32 {
@@ -845,6 +851,9 @@ func (f *forwardDispatcher) Dispatch(ctx context.Context, dest net.Destination) 
 		common.Close(downW)
 		common.Interrupt(downR)
 		return nil, newError("tunnel peer is unavailable")
+	}
+	for _, code := range []string{"acl_denied", "node_revoked", "stream_limit_reached", "peer_offline", "peer_unavailable"} {
+		f.server.alerts.Resolve("server", code, f.pairID, f.nodeID, service)
 	}
 	if f.metrics != nil {
 		f.metrics.total.Add(1)

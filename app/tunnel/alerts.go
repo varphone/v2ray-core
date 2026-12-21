@@ -2,6 +2,9 @@ package tunnel
 
 import (
 	"bytes"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -16,6 +19,7 @@ import (
 type alertPayload struct {
 	Version int    `json:"version"`
 	Event   string `json:"event"`
+	Action  string `json:"action"`
 	Time    string `json:"time"`
 	Role    string `json:"role"`
 	Code    string `json:"code"`
@@ -28,14 +32,16 @@ type alertPayload struct {
 
 type alertManager struct {
 	webhook     string
+	secret      string
 	minInterval time.Duration
 	client      *http.Client
 
-	mu   sync.Mutex
-	last map[string]time.Time
+	mu     sync.Mutex
+	last   map[string]time.Time
+	active map[string]bool
 }
 
-func newAlertManager(webhook string, minIntervalSeconds uint32) (*alertManager, error) {
+func newAlertManager(webhook string, minIntervalSeconds uint32, secret string) (*alertManager, error) {
 	if webhook == "" {
 		return nil, nil
 	}
@@ -48,9 +54,11 @@ func newAlertManager(webhook string, minIntervalSeconds uint32) (*alertManager, 
 	}
 	return &alertManager{
 		webhook:     webhook,
+		secret:      secret,
 		minInterval: time.Duration(minIntervalSeconds) * time.Second,
 		client:      &http.Client{Timeout: 5 * time.Second},
 		last:        make(map[string]time.Time),
+		active:      make(map[string]bool),
 	}, nil
 }
 
@@ -66,16 +74,46 @@ func (a *alertManager) Notify(role, code, pairID, nodeID, service, message strin
 		return
 	}
 	a.last[key] = now
+	if a.active == nil {
+		a.active = make(map[string]bool)
+	}
+	a.active[key] = true
 	a.mu.Unlock()
+	a.send(role, code, pairID, nodeID, service, "firing", message)
+}
 
+func (a *alertManager) Resolve(role, code, pairID, nodeID, service string) {
+	if a == nil || a.webhook == "" {
+		return
+	}
+	key := strings.Join([]string{role, code, pairID, nodeID, service}, "|")
+	a.mu.Lock()
+	if !a.active[key] {
+		a.mu.Unlock()
+		return
+	}
+	delete(a.active, key)
+	delete(a.last, key)
+	a.mu.Unlock()
+	a.send(role, code, pairID, nodeID, service, "resolved", "condition resolved")
+}
+
+func (a *alertManager) send(role, code, pairID, nodeID, service, action, message string) {
+	now := time.Now()
 	host, _ := os.Hostname()
 	payload := alertPayload{
-		Version: 1, Event: "tunnel_alert", Time: now.UTC().Format(time.RFC3339Nano),
+		Version: 1, Event: "tunnel_alert", Action: action, Time: now.UTC().Format(time.RFC3339Nano),
 		Role: role, Code: code, PairID: pairID, NodeID: nodeID, Service: service, Message: message, Host: host,
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return
+	}
+	signature := ""
+	if a.secret != "" {
+		mac := hmac.New(sha256.New, []byte(a.secret))
+		_, _ = mac.Write(body)
+		signature = "sha256=" + hex.EncodeToString(mac.Sum(nil))
 	}
 	webhook := a.webhook
 	client := a.client
@@ -86,6 +124,9 @@ func (a *alertManager) Notify(role, code, pairID, nodeID, service, message strin
 		}
 		request.Header.Set("Content-Type", "application/json")
 		request.Header.Set("User-Agent", "v2ray-tunnel-alert")
+		if signature != "" {
+			request.Header.Set("X-V2Ray-Signature", signature)
+		}
 		response, err := client.Do(request)
 		if err != nil {
 			newError("tunnel alert webhook delivery failed").AtWarning().WriteToLog()

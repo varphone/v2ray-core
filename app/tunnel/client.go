@@ -77,7 +77,7 @@ func newTunnelClient(ctx context.Context, om outbound.Manager, config *Config) (
 		return nil, newError("tunnel client must configure expose or forwards")
 	}
 
-	alerts, err := newAlertManager(config.AlertWebhook, config.AlertMinIntervalSeconds)
+	alerts, err := newAlertManager(config.AlertWebhook, config.AlertMinIntervalSeconds, config.AlertWebhookSecret)
 	if err != nil {
 		return nil, err
 	}
@@ -307,6 +307,8 @@ func (c *tunnelClient) reverseLoop() {
 		}
 		backoff = time.Second
 		c.setChannelConnected(channelReverse, true)
+		pairID, nodeID := decodeTokenIdentity(c.cfg.Pair)
+		c.alerts.Resolve("client", "client_error_reverse", pairID, nodeID, "")
 		c.waitWorker(link, worker.Closed)
 		c.setChannelConnected(channelReverse, false)
 		if c.ctx.Err() != nil {
@@ -364,6 +366,8 @@ func (c *tunnelClient) forwardLoop() {
 		backoff = time.Second
 		c.setForwardWorker(worker)
 		c.setChannelConnected(channelForward, true)
+		pairID, nodeID := decodeTokenIdentity(c.cfg.Pair)
+		c.alerts.Resolve("client", "client_error_forward", pairID, nodeID, "")
 		c.waitWorker(link, worker.Closed)
 		c.setChannelConnected(channelForward, false)
 		c.setForwardWorker(nil)

@@ -177,6 +177,7 @@ func TestGenerateConfigsDetailedReconcile(t *testing.T) {
 		MetricsHistoryFile:      "/var/log/v2ray/tunnel-metrics.jsonl",
 		AlertWebhook:            "https://example.com/secret-hook-token",
 		AlertMinIntervalSeconds: 60,
+		AlertWebhookSecret:      "secret-webhook-signing-key",
 	}
 	first, err := GenerateConfigsDetailed(spec, opts)
 	if err != nil {
@@ -215,11 +216,11 @@ func TestGenerateConfigsDetailedReconcile(t *testing.T) {
 	}
 	pairs := doc["tunnel"].(map[string]interface{})["pairs"].([]interface{})
 	firstToken := pairs[0].(map[string]interface{})["pair"].(string)
-	if strings.Contains(string(manifestData), firstToken) || strings.Contains(string(manifestData), "secret-hook-token") {
+	if strings.Contains(string(manifestData), firstToken) || strings.Contains(string(manifestData), "secret-hook-token") || strings.Contains(string(manifestData), "secret-webhook-signing-key") {
 		t.Fatal("manifest leaked a secret")
 	}
-	if !strings.Contains(string(first.Files["gateway-a.json"]), "secret-hook-token") {
-		t.Fatal("generated config did not include alertWebhook")
+	if !strings.Contains(string(first.Files["gateway-a.json"]), "secret-hook-token") || !strings.Contains(string(first.Files["gateway-a.json"]), "secret-webhook-signing-key") {
+		t.Fatal("generated config did not include alert settings")
 	}
 	if doc["tunnel"].(map[string]interface{})["statusFile"] != "/run/v2ray/tunnel-status.json" {
 		t.Fatal("statusFile missing from generated config")
