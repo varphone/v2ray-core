@@ -41,18 +41,20 @@ type ConfigSpec struct {
 
 // ConfigGenerationOptions controls transport and token generation.
 type ConfigGenerationOptions struct {
-	AuthKey            []byte
-	TunnelUUID         string
-	Server             string
-	Port               int
-	Path               string
-	TTL                string
-	Now                time.Time
-	StatusFile         string
-	EventLogFile       string
-	MetricsHistoryFile string
-	ExistingTokens     map[string]string
-	ExistingFiles      map[string][]byte
+	AuthKey                     []byte
+	TunnelUUID                  string
+	Server                      string
+	Port                        int
+	Path                        string
+	TTL                         string
+	Now                         time.Time
+	StatusFile                  string
+	EventLogFile                string
+	MetricsHistoryFile          string
+	EventLogRetentionDays       uint32
+	MetricsHistoryRetentionDays uint32
+	ExistingTokens              map[string]string
+	ExistingFiles               map[string][]byte
 }
 
 type generatedConfig struct {
@@ -456,6 +458,12 @@ func GenerateConfigsDetailed(spec *ConfigSpec, opts ConfigGenerationOptions) (*G
 		if opts.MetricsHistoryFile != "" {
 			tunnelConfig["metricsHistoryFile"] = opts.MetricsHistoryFile
 		}
+		if opts.EventLogRetentionDays > 0 {
+			tunnelConfig["eventLogRetentionDays"] = opts.EventLogRetentionDays
+		}
+		if opts.MetricsHistoryRetentionDays > 0 {
+			tunnelConfig["metricsHistoryRetentionDays"] = opts.MetricsHistoryRetentionDays
+		}
 		if err := writeConfig(name, name+".json", tunnelConfig, pairsInfo, listeners); err != nil {
 			return nil, err
 		}
@@ -479,6 +487,12 @@ func GenerateConfigsDetailed(spec *ConfigSpec, opts ConfigGenerationOptions) (*G
 		}
 		if opts.MetricsHistoryFile != "" {
 			tunnelConfig["metricsHistoryFile"] = opts.MetricsHistoryFile
+		}
+		if opts.EventLogRetentionDays > 0 {
+			tunnelConfig["eventLogRetentionDays"] = opts.EventLogRetentionDays
+		}
+		if opts.MetricsHistoryRetentionDays > 0 {
+			tunnelConfig["metricsHistoryRetentionDays"] = opts.MetricsHistoryRetentionDays
 		}
 		pairsInfo := []GeneratedPairInfo{{
 			PairID: device.PairID, NodeID: device.NodeID, ExpiresAt: formatTokenExpiry(entry.expiresAt), TokenReused: entry.tokenReused,

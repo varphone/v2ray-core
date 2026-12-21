@@ -51,4 +51,6 @@ message Config {
   repeated PairConfig pairs = 14;
   string event_log_file = 15;
   string metrics_history_file = 16;
+  uint32 event_log_retention_days = 17;
+  uint32 metrics_history_retention_days = 18;
 }

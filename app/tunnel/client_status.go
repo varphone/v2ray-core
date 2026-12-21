@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 )
@@ -38,6 +39,9 @@ type ClientPairStatus struct {
 	FirstByteSamples uint64          `json:"firstByteSamples"`
 	LastFirstByteMs  float64         `json:"lastFirstByteMs,omitempty"`
 	AvgFirstByteMs   float64         `json:"avgFirstByteMs,omitempty"`
+	P50FirstByteMs   float64         `json:"p50FirstByteMs,omitempty"`
+	P95FirstByteMs   float64         `json:"p95FirstByteMs,omitempty"`
+	P99FirstByteMs   float64         `json:"p99FirstByteMs,omitempty"`
 	Expose           []ClientService `json:"expose"`
 }
 
@@ -132,6 +136,10 @@ func (c *tunnelClient) recordFirstByte(d time.Duration) {
 	c.latencySamples++
 	c.totalLatencyNs += uint64(d.Nanoseconds())
 	c.lastLatencyNs = d.Nanoseconds()
+	c.latencyBuffer = append(c.latencyBuffer, d.Nanoseconds())
+	if len(c.latencyBuffer) > 1024 {
+		c.latencyBuffer = c.latencyBuffer[len(c.latencyBuffer)-1024:]
+	}
 	c.statusMu.Unlock()
 }
 
@@ -175,12 +183,24 @@ func (c *tunnelClient) snapshotStatus() ClientPairStatus {
 	latencySamples := c.latencySamples
 	totalLatencyNs := c.totalLatencyNs
 	lastLatencyNs := c.lastLatencyNs
+	latencyBuffer := make([]int64, len(c.latencyBuffer))
+	copy(latencyBuffer, c.latencyBuffer)
 	lastErrorAt := c.lastErrorAt
 	lastStreamAt := c.lastStreamAt
 	c.statusMu.Unlock()
 	if latencySamples > 0 {
 		status.LastFirstByteMs = float64(lastLatencyNs) / 1e6
 		status.AvgFirstByteMs = float64(totalLatencyNs) / float64(latencySamples) / 1e6
+	}
+	if len(latencyBuffer) > 0 {
+		sort.Slice(latencyBuffer, func(i, j int) bool { return latencyBuffer[i] < latencyBuffer[j] })
+		percentile := func(p float64) float64 {
+			index := int(float64(len(latencyBuffer)-1) * p)
+			return float64(latencyBuffer[index]) / 1e6
+		}
+		status.P50FirstByteMs = percentile(0.50)
+		status.P95FirstByteMs = percentile(0.95)
+		status.P99FirstByteMs = percentile(0.99)
 	}
 	if !lastStreamAt.IsZero() {
 		status.LastStreamAt = lastStreamAt.UTC().Format(time.RFC3339)
@@ -225,6 +245,15 @@ func (t *Tunnel) writeClientStatus() {
 	if t.metricsHistoryFile != "" && (t.lastHistory.IsZero() || now.Sub(t.lastHistory) >= time.Minute) {
 		t.lastHistory = now
 		appendJSONLine(t.metricsHistoryFile, status)
+	}
+	if t.lastPrune.IsZero() || now.Sub(t.lastPrune) >= time.Hour {
+		t.lastPrune = now
+		if t.eventLogRetentionDays > 0 {
+			pruneJSONLFile(t.eventLogFile, time.Duration(t.eventLogRetentionDays)*24*time.Hour)
+		}
+		if t.metricsHistoryRetentionDays > 0 {
+			pruneJSONLFile(t.metricsHistoryFile, time.Duration(t.metricsHistoryRetentionDays)*24*time.Hour)
+		}
 	}
 	if t.statusFile == "" {
 		return

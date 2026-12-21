@@ -72,6 +72,9 @@ func TestClientStatusSnapshotAndWrite(t *testing.T) {
 	if pair.FirstByteSamples != 1 || pair.LastFirstByteMs != 12 || pair.AvgFirstByteMs != 12 {
 		t.Fatalf("unexpected latency metrics: %+v", pair)
 	}
+	if pair.P50FirstByteMs != 12 || pair.P95FirstByteMs != 12 || pair.P99FirstByteMs != 12 {
+		t.Fatalf("unexpected latency percentiles: %+v", pair)
+	}
 	eventData, err := os.ReadFile(eventFile)
 	if err != nil {
 		t.Fatal(err)

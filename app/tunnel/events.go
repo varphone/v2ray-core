@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -77,6 +78,64 @@ func appendJSONLine(file string, value interface{}) {
 	}
 	_, _ = f.Write(data)
 	_ = f.Close()
+}
+
+func pruneJSONLFile(file string, maxAge time.Duration) {
+	if file == "" || maxAge <= 0 {
+		return
+	}
+	cutoff := time.Now().Add(-maxAge)
+	eventLogMu.Lock()
+	defer eventLogMu.Unlock()
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return
+	}
+	text := strings.TrimSuffix(string(data), "\n")
+	if text == "" {
+		return
+	}
+	lines := strings.Split(text, "\n")
+	kept := make([]string, 0, len(lines))
+	changed := false
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" {
+			changed = true
+			continue
+		}
+		var entry map[string]interface{}
+		if err := json.Unmarshal([]byte(trimmed), &entry); err != nil {
+			kept = append(kept, line)
+			continue
+		}
+		timestamp, _ := entry["time"].(string)
+		if timestamp == "" {
+			timestamp, _ = entry["updatedAt"].(string)
+		}
+		if timestamp != "" {
+			if parsed, err := time.Parse(time.RFC3339, timestamp); err == nil && parsed.Before(cutoff) {
+				changed = true
+				continue
+			}
+		}
+		kept = append(kept, line)
+	}
+	if !changed {
+		return
+	}
+	out := []byte(strings.Join(kept, "\n"))
+	if len(kept) > 0 {
+		out = append(out, '\n')
+	}
+	tmp := file + ".tmp"
+	if err := os.WriteFile(tmp, out, 0600); err != nil {
+		return
+	}
+	_ = os.Chmod(tmp, 0600)
+	if err := os.Rename(tmp, file); err != nil {
+		_ = os.Remove(tmp)
+	}
 }
 
 func writeTunnelEvent(file, level, event string, fields map[string]interface{}) {

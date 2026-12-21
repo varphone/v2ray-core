@@ -43,3 +43,22 @@ func TestEventLogRotation(t *testing.T) {
 	}
 	_ = time.Now()
 }
+
+func TestPruneJSONLFile(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "metrics.jsonl")
+	oldTime := time.Now().Add(-48 * time.Hour).UTC().Format(time.RFC3339)
+	newTime := time.Now().UTC().Format(time.RFC3339)
+	content := `{"time":"` + oldTime + `","old":true}` + "\n" + `{"updatedAt":"` + newTime + `","new":true}` + "\n"
+	if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+		t.Fatal(err)
+	}
+	pruneJSONLFile(path, 24*time.Hour)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "old") || !strings.Contains(string(data), "new") {
+		t.Fatalf("unexpected pruned log: %s", data)
+	}
+}

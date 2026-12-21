@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"os/exec"
 	"strings"
@@ -98,8 +99,11 @@ func tunnelMCPHandle(request tunnelMCPRequest) tunnelMCPResponse {
 		}
 		response.Result = map[string]interface{}{
 			"protocolVersion": version,
-			"capabilities":    map[string]interface{}{"tools": map[string]interface{}{"listChanged": false}},
-			"serverInfo":      map[string]interface{}{"name": "v2ray-tunnel", "version": "5.59.0"},
+			"capabilities": map[string]interface{}{
+				"tools":     map[string]interface{}{"listChanged": false},
+				"resources": map[string]interface{}{"listChanged": false, "subscribe": false},
+			},
+			"serverInfo": map[string]interface{}{"name": "v2ray-tunnel", "version": "5.59.0"},
 		}
 	case "notifications/initialized", "initialized":
 		response.Result = map[string]interface{}{}
@@ -107,6 +111,24 @@ func tunnelMCPHandle(request tunnelMCPRequest) tunnelMCPResponse {
 		response.Result = map[string]interface{}{}
 	case "tools/list":
 		response.Result = map[string]interface{}{"tools": tunnelMCPTools()}
+	case "resources/list":
+		response.Result = map[string]interface{}{"resources": tunnelMCPResources()}
+	case "resources/templates/list":
+		response.Result = map[string]interface{}{"resourceTemplates": []interface{}{}}
+	case "resources/read":
+		var params struct {
+			URI string `json:"uri"`
+		}
+		if err := json.Unmarshal(request.Params, &params); err != nil {
+			response.Error = &tunnelMCPError{Code: -32602, Message: "invalid resources/read params"}
+			break
+		}
+		result, mcpErr := tunnelMCPReadResource(params.URI)
+		if mcpErr != nil {
+			response.Error = mcpErr
+		} else {
+			response.Result = result
+		}
 	case "tools/call":
 		var params struct {
 			Name      string                 `json:"name"`
@@ -143,6 +165,11 @@ func tunnelMCPTools() []map[string]interface{} {
 	return []map[string]interface{}{
 		tunnelMCPTool("tunnel_status", "Read a tunnel client or server status file and return its JSON summary.", map[string]interface{}{
 			"file": tunnelMCPStringProp("Status file path. Defaults to /var/lib/v2ray/tunnel-status.json."),
+		}),
+		tunnelMCPTool("tunnel_metrics", "Query recent tunnel metrics history snapshots.", map[string]interface{}{
+			"file":  tunnelMCPStringProp("Metrics history file path."),
+			"since": tunnelMCPStringProp("Duration such as 1h, or an RFC3339 timestamp."),
+			"limit": tunnelMCPStringProp("Maximum number of recent entries."),
 		}),
 		tunnelMCPTool("tunnel_doctor", "Run read-only diagnostics on a tunnel config file.", map[string]interface{}{
 			"config":      tunnelMCPStringProp("V2Ray config JSON path."),
@@ -221,6 +248,11 @@ func tunnelMCPCall(name string, arguments map[string]interface{}) map[string]int
 	case "tunnel_status":
 		args = append(args, "tunnel-status", "-json")
 		appendOptional("file", tunnelMCPArgString(arguments, "file"))
+	case "tunnel_metrics":
+		args = append(args, "tunnel-metrics", "-json")
+		appendOptional("file", tunnelMCPArgString(arguments, "file"))
+		appendOptional("since", tunnelMCPArgString(arguments, "since"))
+		appendOptional("limit", tunnelMCPArgString(arguments, "limit"))
 	case "tunnel_doctor":
 		config := tunnelMCPArgString(arguments, "config")
 		if config == "" {
@@ -284,12 +316,17 @@ func tunnelMCPCall(name string, arguments map[string]interface{}) map[string]int
 	default:
 		return tunnelMCPTextResult(fmt.Sprintf("unknown tool: %s", name), true)
 	}
+	out, isError := tunnelMCPRunCLI(args, authKeyEnv)
+	return tunnelMCPTextResult(out, isError)
+}
+
+func tunnelMCPRunCLI(args []string, authKeyEnv string) (string, bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	var command *exec.Cmd
 	if tunnelMCPRemote.sshHost != "" {
 		if authKeyEnv != "" {
-			return tunnelMCPTextResult("authKey is not supported with -ssh; use token verification on the remote side if needed", true)
+			return "authKey is not supported with -ssh; use token verification on the remote side if needed", true
 		}
 		remoteArgs := []string{}
 		if tunnelMCPRemote.sudo {
@@ -301,7 +338,7 @@ func tunnelMCPCall(name string, arguments map[string]interface{}) map[string]int
 	} else {
 		executable, err := os.Executable()
 		if err != nil {
-			return tunnelMCPTextResult("failed to locate executable: "+err.Error(), true)
+			return "failed to locate executable: " + err.Error(), true
 		}
 		command = exec.CommandContext(ctx, executable, args...)
 		if authKeyEnv != "" {
@@ -320,9 +357,58 @@ func tunnelMCPCall(name string, arguments map[string]interface{}) map[string]int
 		if out == "" {
 			out = runErr.Error()
 		}
-		return tunnelMCPTextResult(out, true)
+		return out, true
 	}
-	return tunnelMCPTextResult(out, false)
+	return out, false
+}
+
+func tunnelMCPResources() []map[string]interface{} {
+	return []map[string]interface{}{
+		{
+			"uri": "tunnel://status", "name": "Tunnel status",
+			"description": "Tunnel status file; append ?file=<path> to override the default.",
+			"mimeType":    "application/json",
+		},
+		{
+			"uri": "tunnel://metrics/history", "name": "Tunnel metrics history",
+			"description": "Recent tunnel metrics snapshots; append ?file=<path>&limit=<n> to override.",
+			"mimeType":    "application/x-ndjson",
+		},
+	}
+}
+
+func tunnelMCPReadResource(uri string) (map[string]interface{}, *tunnelMCPError) {
+	parsed, err := url.Parse(uri)
+	if err != nil {
+		return nil, &tunnelMCPError{Code: -32602, Message: "invalid resource URI"}
+	}
+	args := []string{}
+	mimeType := "application/json"
+	switch parsed.Host + parsed.Path {
+	case "status":
+		args = append(args, "tunnel-status", "-json")
+		if file := parsed.Query().Get("file"); file != "" {
+			args = append(args, "-file="+file)
+		}
+	case "metrics/history":
+		args = append(args, "tunnel-metrics", "-json")
+		if file := parsed.Query().Get("file"); file != "" {
+			args = append(args, "-file="+file)
+		}
+		if limit := parsed.Query().Get("limit"); limit != "" {
+			args = append(args, "-limit="+limit)
+		}
+		mimeType = "application/x-ndjson"
+	default:
+		return nil, &tunnelMCPError{Code: -32602, Message: "unknown resource URI: " + uri}
+	}
+	out, isError := tunnelMCPRunCLI(args, "")
+	if isError {
+		return nil, &tunnelMCPError{Code: -32000, Message: out}
+	}
+	return map[string]interface{}{
+		"contents": []map[string]interface{}{{"uri": uri, "mimeType": mimeType, "text": out}},
+	}, nil
 }
 
 func tunnelMCPRemoteShellQuote(arg string) string {

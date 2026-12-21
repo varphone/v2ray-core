@@ -16,7 +16,7 @@ import (
 
 var CmdTunnelConfig = &base.Command{
 	CustomFlags: true,
-	UsageLine:   "{{.Exec}} tunnel-config [-spec file] [-out dir] [-auth-key key] [-tunnel-uuid uuid] [-server host] [-port 443] [-path /tunnel] [-ttl 8760h] [-status-file file] [-event-log-file file] [-metrics-history-file file] [-force] [-dry-run] [-reconcile] [-json]",
+	UsageLine:   "{{.Exec}} tunnel-config [-spec file] [-out dir] [-auth-key key] [-tunnel-uuid uuid] [-server host] [-port 443] [-path /tunnel] [-ttl 8760h] [-status-file file] [-event-log-file file] [-metrics-history-file file] [-event-log-retention-days n] [-metrics-history-retention-days n] [-force] [-dry-run] [-reconcile] [-json]",
 	Short:       "generate batch tunnel client configurations",
 	Long: `Generate one ready-to-use client configuration per device from a JSON spec.
 
@@ -54,6 +54,8 @@ func executeTunnelConfig(cmd *base.Command, args []string) {
 	statusFile := cmd.Flag.String("status-file", "/run/v2ray/tunnel-status.json", "")
 	eventLogFile := cmd.Flag.String("event-log-file", "/var/log/v2ray/tunnel-events.jsonl", "")
 	metricsHistoryFile := cmd.Flag.String("metrics-history-file", "/var/log/v2ray/tunnel-metrics.jsonl", "")
+	eventLogRetentionDays := cmd.Flag.Int("event-log-retention-days", 7, "")
+	metricsHistoryRetentionDays := cmd.Flag.Int("metrics-history-retention-days", 30, "")
 	force := cmd.Flag.Bool("force", false, "")
 	dryRun := cmd.Flag.Bool("dry-run", false, "")
 	reconcile := cmd.Flag.Bool("reconcile", false, "")
@@ -126,17 +128,19 @@ func executeTunnelConfig(cmd *base.Command, args []string) {
 	}
 
 	result, err := tunnel.GenerateConfigsDetailed(&spec, tunnel.ConfigGenerationOptions{
-		AuthKey:            key,
-		TunnelUUID:         tunnelUUID,
-		Server:             *server,
-		Port:               *port,
-		Path:               *path,
-		TTL:                *ttl,
-		StatusFile:         *statusFile,
-		EventLogFile:       *eventLogFile,
-		MetricsHistoryFile: *metricsHistoryFile,
-		ExistingTokens:     existingTokens,
-		ExistingFiles:      existingFiles,
+		AuthKey:                     key,
+		TunnelUUID:                  tunnelUUID,
+		Server:                      *server,
+		Port:                        *port,
+		Path:                        *path,
+		TTL:                         *ttl,
+		StatusFile:                  *statusFile,
+		EventLogFile:                *eventLogFile,
+		MetricsHistoryFile:          *metricsHistoryFile,
+		EventLogRetentionDays:       uint32(*eventLogRetentionDays),
+		MetricsHistoryRetentionDays: uint32(*metricsHistoryRetentionDays),
+		ExistingTokens:              existingTokens,
+		ExistingFiles:               existingFiles,
 	})
 	if err != nil {
 		fail("%s", err)

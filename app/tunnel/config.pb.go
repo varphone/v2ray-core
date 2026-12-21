@@ -235,25 +235,27 @@ func (x *PairConfig) GetForwards() []*ForwardConfig {
 }
 
 type Config struct {
-	state                     protoimpl.MessageState `protogen:"open.v1"`
-	Role                      string                 `protobuf:"bytes,1,opt,name=role,proto3" json:"role,omitempty"`
-	Pair                      string                 `protobuf:"bytes,2,opt,name=pair,proto3" json:"pair,omitempty"`
-	Outbound                  string                 `protobuf:"bytes,3,opt,name=outbound,proto3" json:"outbound,omitempty"`
-	Expose                    []*ExposeConfig        `protobuf:"bytes,4,rep,name=expose,proto3" json:"expose,omitempty"`
-	Forwards                  []*ForwardConfig       `protobuf:"bytes,5,rep,name=forwards,proto3" json:"forwards,omitempty"`
-	AuthKey                   string                 `protobuf:"bytes,6,opt,name=auth_key,json=authKey,proto3" json:"auth_key,omitempty"`
-	MaxPairs                  uint32                 `protobuf:"varint,7,opt,name=max_pairs,json=maxPairs,proto3" json:"max_pairs,omitempty"`
-	MaxNodesPerPair           uint32                 `protobuf:"varint,8,opt,name=max_nodes_per_pair,json=maxNodesPerPair,proto3" json:"max_nodes_per_pair,omitempty"`
-	MaxStreamsPerNode         uint32                 `protobuf:"varint,9,opt,name=max_streams_per_node,json=maxStreamsPerNode,proto3" json:"max_streams_per_node,omitempty"`
-	MaxForwardChannelsPerNode uint32                 `protobuf:"varint,10,opt,name=max_forward_channels_per_node,json=maxForwardChannelsPerNode,proto3" json:"max_forward_channels_per_node,omitempty"`
-	RevocationFile            string                 `protobuf:"bytes,11,opt,name=revocation_file,json=revocationFile,proto3" json:"revocation_file,omitempty"`
-	StatusFile                string                 `protobuf:"bytes,12,opt,name=status_file,json=statusFile,proto3" json:"status_file,omitempty"`
-	AclFile                   string                 `protobuf:"bytes,13,opt,name=acl_file,json=aclFile,proto3" json:"acl_file,omitempty"`
-	Pairs                     []*PairConfig          `protobuf:"bytes,14,rep,name=pairs,proto3" json:"pairs,omitempty"`
-	EventLogFile              string                 `protobuf:"bytes,15,opt,name=event_log_file,json=eventLogFile,proto3" json:"event_log_file,omitempty"`
-	MetricsHistoryFile        string                 `protobuf:"bytes,16,opt,name=metrics_history_file,json=metricsHistoryFile,proto3" json:"metrics_history_file,omitempty"`
-	unknownFields             protoimpl.UnknownFields
-	sizeCache                 protoimpl.SizeCache
+	state                       protoimpl.MessageState `protogen:"open.v1"`
+	Role                        string                 `protobuf:"bytes,1,opt,name=role,proto3" json:"role,omitempty"`
+	Pair                        string                 `protobuf:"bytes,2,opt,name=pair,proto3" json:"pair,omitempty"`
+	Outbound                    string                 `protobuf:"bytes,3,opt,name=outbound,proto3" json:"outbound,omitempty"`
+	Expose                      []*ExposeConfig        `protobuf:"bytes,4,rep,name=expose,proto3" json:"expose,omitempty"`
+	Forwards                    []*ForwardConfig       `protobuf:"bytes,5,rep,name=forwards,proto3" json:"forwards,omitempty"`
+	AuthKey                     string                 `protobuf:"bytes,6,opt,name=auth_key,json=authKey,proto3" json:"auth_key,omitempty"`
+	MaxPairs                    uint32                 `protobuf:"varint,7,opt,name=max_pairs,json=maxPairs,proto3" json:"max_pairs,omitempty"`
+	MaxNodesPerPair             uint32                 `protobuf:"varint,8,opt,name=max_nodes_per_pair,json=maxNodesPerPair,proto3" json:"max_nodes_per_pair,omitempty"`
+	MaxStreamsPerNode           uint32                 `protobuf:"varint,9,opt,name=max_streams_per_node,json=maxStreamsPerNode,proto3" json:"max_streams_per_node,omitempty"`
+	MaxForwardChannelsPerNode   uint32                 `protobuf:"varint,10,opt,name=max_forward_channels_per_node,json=maxForwardChannelsPerNode,proto3" json:"max_forward_channels_per_node,omitempty"`
+	RevocationFile              string                 `protobuf:"bytes,11,opt,name=revocation_file,json=revocationFile,proto3" json:"revocation_file,omitempty"`
+	StatusFile                  string                 `protobuf:"bytes,12,opt,name=status_file,json=statusFile,proto3" json:"status_file,omitempty"`
+	AclFile                     string                 `protobuf:"bytes,13,opt,name=acl_file,json=aclFile,proto3" json:"acl_file,omitempty"`
+	Pairs                       []*PairConfig          `protobuf:"bytes,14,rep,name=pairs,proto3" json:"pairs,omitempty"`
+	EventLogFile                string                 `protobuf:"bytes,15,opt,name=event_log_file,json=eventLogFile,proto3" json:"event_log_file,omitempty"`
+	MetricsHistoryFile          string                 `protobuf:"bytes,16,opt,name=metrics_history_file,json=metricsHistoryFile,proto3" json:"metrics_history_file,omitempty"`
+	EventLogRetentionDays       uint32                 `protobuf:"varint,17,opt,name=event_log_retention_days,json=eventLogRetentionDays,proto3" json:"event_log_retention_days,omitempty"`
+	MetricsHistoryRetentionDays uint32                 `protobuf:"varint,18,opt,name=metrics_history_retention_days,json=metricsHistoryRetentionDays,proto3" json:"metrics_history_retention_days,omitempty"`
+	unknownFields               protoimpl.UnknownFields
+	sizeCache                   protoimpl.SizeCache
 }
 
 func (x *Config) Reset() {
@@ -398,6 +400,20 @@ func (x *Config) GetMetricsHistoryFile() string {
 	return ""
 }
 
+func (x *Config) GetEventLogRetentionDays() uint32 {
+	if x != nil {
+		return x.EventLogRetentionDays
+	}
+	return 0
+}
+
+func (x *Config) GetMetricsHistoryRetentionDays() uint32 {
+	if x != nil {
+		return x.MetricsHistoryRetentionDays
+	}
+	return 0
+}
+
 var File_app_tunnel_config_proto protoreflect.FileDescriptor
 
 const file_app_tunnel_config_proto_rawDesc = "" +
@@ -419,7 +435,7 @@ const file_app_tunnel_config_proto_rawDesc = "" +
 	"\x04pair\x18\x01 \x01(\tR\x04pair\x12\x1a\n" +
 	"\boutbound\x18\x02 \x01(\tR\boutbound\x12;\n" +
 	"\x06expose\x18\x03 \x03(\v2#.v2ray.core.app.tunnel.ExposeConfigR\x06expose\x12@\n" +
-	"\bforwards\x18\x04 \x03(\v2$.v2ray.core.app.tunnel.ForwardConfigR\bforwards\"\xb0\x05\n" +
+	"\bforwards\x18\x04 \x03(\v2$.v2ray.core.app.tunnel.ForwardConfigR\bforwards\"\xae\x06\n" +
 	"\x06Config\x12\x12\n" +
 	"\x04role\x18\x01 \x01(\tR\x04role\x12\x12\n" +
 	"\x04pair\x18\x02 \x01(\tR\x04pair\x12\x1a\n" +
@@ -438,7 +454,9 @@ const file_app_tunnel_config_proto_rawDesc = "" +
 	"\bacl_file\x18\r \x01(\tR\aaclFile\x127\n" +
 	"\x05pairs\x18\x0e \x03(\v2!.v2ray.core.app.tunnel.PairConfigR\x05pairs\x12$\n" +
 	"\x0eevent_log_file\x18\x0f \x01(\tR\feventLogFile\x120\n" +
-	"\x14metrics_history_file\x18\x10 \x01(\tR\x12metricsHistoryFile:\x15\x82\xb5\x18\x11\n" +
+	"\x14metrics_history_file\x18\x10 \x01(\tR\x12metricsHistoryFile\x127\n" +
+	"\x18event_log_retention_days\x18\x11 \x01(\rR\x15eventLogRetentionDays\x12C\n" +
+	"\x1emetrics_history_retention_days\x18\x12 \x01(\rR\x1bmetricsHistoryRetentionDays:\x15\x82\xb5\x18\x11\n" +
 	"\aservice\x12\x06tunnelB`\n" +
 	"\x19com.v2ray.core.app.tunnelP\x01Z)github.com/v2fly/v2ray-core/v5/app/tunnel\xaa\x02\x15V2Ray.Core.App.Tunnelb\x06proto3"
 

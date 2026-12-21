@@ -17,6 +17,7 @@ func main() {
 	base.RegisterCommand(commands.CmdTunnelDoctor)
 	base.RegisterCommand(commands.CmdTunnelAdmin)
 	base.RegisterCommand(commands.CmdTunnelMCP)
+	base.RegisterCommand(commands.CmdTunnelMetrics)
 	base.SortLessFunc = runIsTheFirst
 	base.SortCommands()
 	base.Execute()

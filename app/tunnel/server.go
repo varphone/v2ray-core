@@ -43,20 +43,23 @@ type forwardChannel struct {
 }
 
 type tunnelServer struct {
-	ctx                context.Context
-	om                 outbound.Manager
-	authKey            []byte
-	maxPairs           int
-	maxNodes           int
-	maxStreams         uint32
-	maxForwardChannels int
-	revocationFile     string
-	statusFile         string
-	aclFile            string
-	eventLogFile       string
-	metricsHistoryFile string
-	historyMu          sync.Mutex
-	lastHistory        time.Time
+	ctx                         context.Context
+	om                          outbound.Manager
+	authKey                     []byte
+	maxPairs                    int
+	maxNodes                    int
+	maxStreams                  uint32
+	maxForwardChannels          int
+	revocationFile              string
+	statusFile                  string
+	aclFile                     string
+	eventLogFile                string
+	metricsHistoryFile          string
+	eventLogRetentionDays       uint32
+	metricsHistoryRetentionDays uint32
+	historyMu                   sync.Mutex
+	lastHistory                 time.Time
+	lastPrune                   time.Time
 
 	access          sync.Mutex
 	pairs           map[string]map[string]*serverNode
@@ -104,28 +107,30 @@ func newTunnelServer(ctx context.Context, om outbound.Manager, config *Config) (
 		maxForwardChannels = 1
 	}
 	return &tunnelServer{
-		ctx:                ctx,
-		om:                 om,
-		authKey:            key,
-		maxPairs:           maxPairs,
-		maxNodes:           maxNodes,
-		maxStreams:         maxStreams,
-		maxForwardChannels: maxForwardChannels,
-		revocationFile:     config.RevocationFile,
-		statusFile:         config.StatusFile,
-		aclFile:            config.AclFile,
-		eventLogFile:       config.EventLogFile,
-		metricsHistoryFile: config.MetricsHistoryFile,
-		pairs:              make(map[string]map[string]*serverNode),
-		forwardChannels:    make(map[string]map[string][]*forwardChannel),
-		forwardStreams:     make(map[string]map[string]*atomic.Int32),
-		streamMetrics:      make(map[string]map[string]*trafficMetrics),
-		revoked:            make(map[string]bool),
-		acl:                make(map[string]map[string]bool),
-		recentErrors:       make([]TunnelError, 0),
-		startedAt:          time.Now(),
-		stop:               make(chan struct{}),
-		cleanupDone:        make(chan struct{}),
+		ctx:                         ctx,
+		om:                          om,
+		authKey:                     key,
+		maxPairs:                    maxPairs,
+		maxNodes:                    maxNodes,
+		maxStreams:                  maxStreams,
+		maxForwardChannels:          maxForwardChannels,
+		revocationFile:              config.RevocationFile,
+		statusFile:                  config.StatusFile,
+		aclFile:                     config.AclFile,
+		eventLogFile:                config.EventLogFile,
+		metricsHistoryFile:          config.MetricsHistoryFile,
+		eventLogRetentionDays:       config.EventLogRetentionDays,
+		metricsHistoryRetentionDays: config.MetricsHistoryRetentionDays,
+		pairs:                       make(map[string]map[string]*serverNode),
+		forwardChannels:             make(map[string]map[string][]*forwardChannel),
+		forwardStreams:              make(map[string]map[string]*atomic.Int32),
+		streamMetrics:               make(map[string]map[string]*trafficMetrics),
+		revoked:                     make(map[string]bool),
+		acl:                         make(map[string]map[string]bool),
+		recentErrors:                make([]TunnelError, 0),
+		startedAt:                   time.Now(),
+		stop:                        make(chan struct{}),
+		cleanupDone:                 make(chan struct{}),
 	}, nil
 }
 
@@ -419,11 +424,20 @@ func (s *tunnelServer) writeStatus() {
 	if s.eventLogFile != "" {
 		status["eventLogFile"] = s.eventLogFile
 	}
-	if s.metricsHistoryFile != "" {
+	if s.metricsHistoryFile != "" || s.eventLogRetentionDays > 0 || s.metricsHistoryRetentionDays > 0 {
 		s.historyMu.Lock()
-		if s.lastHistory.IsZero() || now.Sub(s.lastHistory) >= time.Minute {
+		if s.metricsHistoryFile != "" && (s.lastHistory.IsZero() || now.Sub(s.lastHistory) >= time.Minute) {
 			s.lastHistory = now
 			appendJSONLine(s.metricsHistoryFile, status)
+		}
+		if s.lastPrune.IsZero() || now.Sub(s.lastPrune) >= time.Hour {
+			s.lastPrune = now
+			if s.eventLogRetentionDays > 0 {
+				pruneJSONLFile(s.eventLogFile, time.Duration(s.eventLogRetentionDays)*24*time.Hour)
+			}
+			if s.metricsHistoryRetentionDays > 0 {
+				pruneJSONLFile(s.metricsHistoryFile, time.Duration(s.metricsHistoryRetentionDays)*24*time.Hour)
+			}
 		}
 		s.historyMu.Unlock()
 	}

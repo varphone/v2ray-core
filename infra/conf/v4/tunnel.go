@@ -29,39 +29,43 @@ type TunnelPairConfig struct {
 }
 
 type TunnelConfig struct {
-	Role                      string                `json:"role"`
-	Pair                      string                `json:"pair"`
-	Outbound                  string                `json:"outbound"`
-	Expose                    []TunnelExposeConfig  `json:"expose"`
-	Forwards                  []TunnelForwardConfig `json:"forwards"`
-	AuthKey                   string                `json:"authKey"`
-	MaxPairs                  uint32                `json:"maxPairs"`
-	MaxNodesPerPair           uint32                `json:"maxNodesPerPair"`
-	MaxStreamsPerNode         uint32                `json:"maxStreamsPerNode"`
-	MaxForwardChannelsPerNode uint32                `json:"maxForwardChannelsPerNode"`
-	RevocationFile            string                `json:"revocationFile"`
-	StatusFile                string                `json:"statusFile"`
-	ACLFile                   string                `json:"aclFile"`
-	Pairs                     []TunnelPairConfig    `json:"pairs"`
-	EventLogFile              string                `json:"eventLogFile"`
-	MetricsHistoryFile        string                `json:"metricsHistoryFile"`
+	Role                        string                `json:"role"`
+	Pair                        string                `json:"pair"`
+	Outbound                    string                `json:"outbound"`
+	Expose                      []TunnelExposeConfig  `json:"expose"`
+	Forwards                    []TunnelForwardConfig `json:"forwards"`
+	AuthKey                     string                `json:"authKey"`
+	MaxPairs                    uint32                `json:"maxPairs"`
+	MaxNodesPerPair             uint32                `json:"maxNodesPerPair"`
+	MaxStreamsPerNode           uint32                `json:"maxStreamsPerNode"`
+	MaxForwardChannelsPerNode   uint32                `json:"maxForwardChannelsPerNode"`
+	RevocationFile              string                `json:"revocationFile"`
+	StatusFile                  string                `json:"statusFile"`
+	ACLFile                     string                `json:"aclFile"`
+	Pairs                       []TunnelPairConfig    `json:"pairs"`
+	EventLogFile                string                `json:"eventLogFile"`
+	MetricsHistoryFile          string                `json:"metricsHistoryFile"`
+	EventLogRetentionDays       uint32                `json:"eventLogRetentionDays"`
+	MetricsHistoryRetentionDays uint32                `json:"metricsHistoryRetentionDays"`
 }
 
 func (c *TunnelConfig) Build() (proto.Message, error) {
 	config := &tunnel.Config{
-		Role:                      c.Role,
-		Pair:                      c.Pair,
-		Outbound:                  c.Outbound,
-		AuthKey:                   c.AuthKey,
-		MaxPairs:                  c.MaxPairs,
-		MaxNodesPerPair:           c.MaxNodesPerPair,
-		MaxStreamsPerNode:         c.MaxStreamsPerNode,
-		MaxForwardChannelsPerNode: c.MaxForwardChannelsPerNode,
-		RevocationFile:            c.RevocationFile,
-		StatusFile:                c.StatusFile,
-		AclFile:                   c.ACLFile,
-		EventLogFile:              c.EventLogFile,
-		MetricsHistoryFile:        c.MetricsHistoryFile,
+		Role:                        c.Role,
+		Pair:                        c.Pair,
+		Outbound:                    c.Outbound,
+		AuthKey:                     c.AuthKey,
+		MaxPairs:                    c.MaxPairs,
+		MaxNodesPerPair:             c.MaxNodesPerPair,
+		MaxStreamsPerNode:           c.MaxStreamsPerNode,
+		MaxForwardChannelsPerNode:   c.MaxForwardChannelsPerNode,
+		RevocationFile:              c.RevocationFile,
+		StatusFile:                  c.StatusFile,
+		AclFile:                     c.ACLFile,
+		EventLogFile:                c.EventLogFile,
+		MetricsHistoryFile:          c.MetricsHistoryFile,
+		EventLogRetentionDays:       c.EventLogRetentionDays,
+		MetricsHistoryRetentionDays: c.MetricsHistoryRetentionDays,
 	}
 	for _, p := range c.Pairs {
 		pairConfig := &tunnel.PairConfig{Pair: p.Pair, Outbound: p.Outbound}
