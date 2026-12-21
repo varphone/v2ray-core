@@ -145,6 +145,39 @@ func tunnelMCPHandle(request tunnelMCPRequest) tunnelMCPResponse {
 	return response
 }
 
+func tunnelMCPCallConfig(arguments map[string]interface{}) map[string]interface{} {
+	spec := tunnelMCPArgString(arguments, "spec")
+	out := tunnelMCPArgString(arguments, "out")
+	if spec == "" || out == "" {
+		return tunnelMCPTextResult("tunnel_config requires spec and out", true)
+	}
+	args := []string{"tunnel-config", "-json", "-spec=" + spec, "-out=" + out}
+	for flag, key := range map[string]string{
+		"server": "server", "port": "port", "path": "path", "ttl": "ttl",
+		"status-file": "statusFile", "event-log-file": "eventLogFile", "metrics-history-file": "metricsHistoryFile",
+	} {
+		args = tunnelMCPAppendFlag(args, flag, tunnelMCPArgString(arguments, key))
+	}
+	if tunnelMCPArgBool(arguments, "dryRun") {
+		args = append(args, "-dry-run")
+	}
+	if tunnelMCPArgBool(arguments, "reconcile") {
+		args = append(args, "-reconcile")
+	}
+	if tunnelMCPArgBool(arguments, "force") {
+		args = append(args, "-force")
+	}
+	env := map[string]string{}
+	if value := tunnelMCPArgString(arguments, "authKey"); value != "" {
+		env["V2RAY_TUNNEL_AUTH_KEY"] = value
+	}
+	if value := tunnelMCPArgString(arguments, "tunnelUuid"); value != "" {
+		env["V2RAY_TUNNEL_UUID"] = value
+	}
+	outText, isError := tunnelMCPRunCLIEnv(args, env)
+	return tunnelMCPTextResult(outText, isError)
+}
+
 func tunnelMCPStringProp(description string) map[string]interface{} {
 	return map[string]interface{}{"type": "string", "description": description}
 }
@@ -167,10 +200,27 @@ func tunnelMCPTools() []map[string]interface{} {
 			"file": tunnelMCPStringProp("Status file path. Defaults to /var/lib/v2ray/tunnel-status.json."),
 		}),
 		tunnelMCPTool("tunnel_metrics", "Query recent tunnel metrics history snapshots.", map[string]interface{}{
-			"file":  tunnelMCPStringProp("Metrics history file path."),
-			"since": tunnelMCPStringProp("Duration such as 1h, or an RFC3339 timestamp."),
-			"limit": tunnelMCPStringProp("Maximum number of recent entries."),
+			"file":      tunnelMCPStringProp("Metrics history file path."),
+			"since":     tunnelMCPStringProp("Duration such as 1h, or an RFC3339 timestamp."),
+			"limit":     tunnelMCPStringProp("Maximum number of recent entries."),
+			"aggregate": tunnelMCPStringProp("Optional bucket size: hour, day, or a Go duration."),
 		}),
+		tunnelMCPTool("tunnel_config", "Generate or reconcile tunnel client configurations locally. Auth key and tunnel UUID use environment variables and are not placed in argv; not available with -ssh.", map[string]interface{}{
+			"spec":               tunnelMCPStringProp("Device spec JSON path, or - for stdin (stdin is not available through this tool)."),
+			"out":                tunnelMCPStringProp("Output directory."),
+			"authKey":            tunnelMCPStringProp("Tunnel auth key."),
+			"tunnelUuid":         tunnelMCPStringProp("Tunnel VMess UUID."),
+			"server":             tunnelMCPStringProp("Relay server hostname."),
+			"port":               tunnelMCPStringProp("Relay server port."),
+			"path":               tunnelMCPStringProp("WebSocket path."),
+			"ttl":                tunnelMCPStringProp("Default token TTL."),
+			"statusFile":         tunnelMCPStringProp("Client status file path."),
+			"eventLogFile":       tunnelMCPStringProp("Client event log path."),
+			"metricsHistoryFile": tunnelMCPStringProp("Client metrics history path."),
+			"dryRun":             tunnelMCPBoolProp("Plan without writing files."),
+			"reconcile":          tunnelMCPBoolProp("Reuse existing tokens and update only changed configs."),
+			"force":              tunnelMCPBoolProp("Overwrite existing files."),
+		}, "spec", "out"),
 		tunnelMCPTool("tunnel_doctor", "Run read-only diagnostics on a tunnel config file.", map[string]interface{}{
 			"config":      tunnelMCPStringProp("V2Ray config JSON path."),
 			"authKey":     tunnelMCPStringProp("Optional tunnel auth key for token signature verification."),
@@ -239,6 +289,9 @@ func tunnelMCPTextResult(text string, isError bool) map[string]interface{} {
 }
 
 func tunnelMCPCall(name string, arguments map[string]interface{}) map[string]interface{} {
+	if name == "tunnel_config" {
+		return tunnelMCPCallConfig(arguments)
+	}
 	args := []string{}
 	authKeyEnv := ""
 	appendOptional := func(flag string, value string) {
@@ -253,6 +306,7 @@ func tunnelMCPCall(name string, arguments map[string]interface{}) map[string]int
 		appendOptional("file", tunnelMCPArgString(arguments, "file"))
 		appendOptional("since", tunnelMCPArgString(arguments, "since"))
 		appendOptional("limit", tunnelMCPArgString(arguments, "limit"))
+		appendOptional("aggregate", tunnelMCPArgString(arguments, "aggregate"))
 	case "tunnel_doctor":
 		config := tunnelMCPArgString(arguments, "config")
 		if config == "" {
@@ -321,12 +375,20 @@ func tunnelMCPCall(name string, arguments map[string]interface{}) map[string]int
 }
 
 func tunnelMCPRunCLI(args []string, authKeyEnv string) (string, bool) {
+	env := map[string]string{}
+	if authKeyEnv != "" {
+		env["V2RAY_TUNNEL_AUTH_KEY"] = authKeyEnv
+	}
+	return tunnelMCPRunCLIEnv(args, env)
+}
+
+func tunnelMCPRunCLIEnv(args []string, env map[string]string) (string, bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	var command *exec.Cmd
 	if tunnelMCPRemote.sshHost != "" {
-		if authKeyEnv != "" {
-			return "authKey is not supported with -ssh; use token verification on the remote side if needed", true
+		if len(env) > 0 {
+			return "environment overrides are not supported with -ssh; run tunnel-mcp on the remote device or use the CLI directly", true
 		}
 		remoteArgs := []string{}
 		if tunnelMCPRemote.sudo {
@@ -341,8 +403,22 @@ func tunnelMCPRunCLI(args []string, authKeyEnv string) (string, bool) {
 			return "failed to locate executable: " + err.Error(), true
 		}
 		command = exec.CommandContext(ctx, executable, args...)
-		if authKeyEnv != "" {
-			command.Env = append(os.Environ(), "V2RAY_TUNNEL_AUTH_KEY="+authKeyEnv)
+		if len(env) > 0 {
+			baseEnv := make([]string, 0, len(os.Environ())+len(env))
+			for _, entry := range os.Environ() {
+				key := entry
+				if index := strings.IndexByte(entry, '='); index >= 0 {
+					key = entry[:index]
+				}
+				if _, overridden := env[key]; overridden {
+					continue
+				}
+				baseEnv = append(baseEnv, entry)
+			}
+			for key, value := range env {
+				baseEnv = append(baseEnv, key+"="+value)
+			}
+			command.Env = baseEnv
 		}
 	}
 	var stdout, stderr bytes.Buffer
