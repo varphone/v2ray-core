@@ -14,6 +14,7 @@
 ## Related Links
 
 - [Documentation](https://www.v2fly.org) and [Newcomer's Instructions](https://www.v2fly.org/guide/start.html)
+- [Tunnel 使用手册](docs/tunnel/README.md)
 - Welcome to translate V2Ray documents via [Transifex](https://www.transifex.com/v2fly/public/)
 
 ## Packaging Status
