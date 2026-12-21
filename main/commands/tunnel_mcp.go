@@ -17,7 +17,7 @@ import (
 
 var CmdTunnelMCP = &base.Command{
 	CustomFlags: true,
-	UsageLine:   "{{.Exec}} tunnel-mcp [-ssh host] [-sudo] [-remote-binary path]",
+	UsageLine:   "{{.Exec}} tunnel-mcp [-ssh host] [-sudo] [-remote-binary path] [-read-only]",
 	Short:       "MCP stdio bridge for tunnel diagnostics and administration",
 	Long: `Serve a small Model Context Protocol (MCP) bridge over stdin/stdout.
 
@@ -28,7 +28,9 @@ remote device through SSH (key authentication, BatchMode); add -sudo for
 privileged files and -remote-binary for the remote v2ray path. Admin tools
 modify files and may need root privileges. Pair tokens and auth keys are never
 printed by the tools; authKey verification is local-only and is rejected with
--ssh. Remote commands are shell-quoted and passed as one SSH command.
+-ssh. Remote commands are shell-quoted and passed as one SSH command. Use
+-read-only to hide and reject all mutating tools (admin changes and config
+-generation).
 `,
 	Run: executeTunnelMCP,
 }
@@ -37,6 +39,7 @@ var tunnelMCPRemote struct {
 	sshHost      string
 	remoteBinary string
 	sudo         bool
+	readOnly     bool
 }
 
 type tunnelMCPRequest struct {
@@ -62,10 +65,12 @@ func executeTunnelMCP(cmd *base.Command, args []string) {
 	sshHost := cmd.Flag.String("ssh", "", "")
 	sudo := cmd.Flag.Bool("sudo", false, "")
 	remoteBinary := cmd.Flag.String("remote-binary", "/usr/local/v2ray/v2ray", "")
+	readOnly := cmd.Flag.Bool("read-only", false, "")
 	_ = cmd.Flag.Parse(args)
 	tunnelMCPRemote.sshHost = *sshHost
 	tunnelMCPRemote.sudo = *sudo
 	tunnelMCPRemote.remoteBinary = *remoteBinary
+	tunnelMCPRemote.readOnly = *readOnly
 	decoder := json.NewDecoder(os.Stdin)
 	encoder := json.NewEncoder(os.Stdout)
 	for {
@@ -110,7 +115,7 @@ func tunnelMCPHandle(request tunnelMCPRequest) tunnelMCPResponse {
 	case "ping":
 		response.Result = map[string]interface{}{}
 	case "tools/list":
-		response.Result = map[string]interface{}{"tools": tunnelMCPTools()}
+		response.Result = map[string]interface{}{"tools": tunnelMCPFilterTools(tunnelMCPTools())}
 	case "resources/list":
 		response.Result = map[string]interface{}{"resources": tunnelMCPResources()}
 	case "resources/templates/list":
@@ -185,6 +190,29 @@ func tunnelMCPCallConfig(arguments map[string]interface{}) map[string]interface{
 	}
 	outText, isError := tunnelMCPRunCLIEnv(args, env)
 	return tunnelMCPTextResult(outText, isError)
+}
+
+func tunnelMCPMutatingTool(name string) bool {
+	switch name {
+	case "tunnel_config", "tunnel_admin_revoke", "tunnel_admin_unrevoke", "tunnel_admin_acl_set", "tunnel_admin_acl_remove":
+		return true
+	default:
+		return false
+	}
+}
+
+func tunnelMCPFilterTools(tools []map[string]interface{}) []map[string]interface{} {
+	if !tunnelMCPRemote.readOnly {
+		return tools
+	}
+	filtered := make([]map[string]interface{}, 0, len(tools))
+	for _, tool := range tools {
+		name, _ := tool["name"].(string)
+		if !tunnelMCPMutatingTool(name) {
+			filtered = append(filtered, tool)
+		}
+	}
+	return filtered
 }
 
 func tunnelMCPStringProp(description string) map[string]interface{} {
@@ -306,6 +334,9 @@ func tunnelMCPTextResult(text string, isError bool) map[string]interface{} {
 }
 
 func tunnelMCPCall(name string, arguments map[string]interface{}) map[string]interface{} {
+	if tunnelMCPRemote.readOnly && tunnelMCPMutatingTool(name) {
+		return tunnelMCPTextResult("tool is disabled in read-only mode: "+name, true)
+	}
 	if name == "tunnel_config" {
 		return tunnelMCPCallConfig(arguments)
 	}

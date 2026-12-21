@@ -53,6 +53,7 @@ type TunnelConfig struct {
 	AlertSilenceFile            string                `json:"alertSilenceFile"`
 	AlertWebhookHeaders         map[string]string     `json:"alertWebhookHeaders"`
 	AlertThreshold              uint32                `json:"alertThreshold"`
+	AuthKeyPrevious             []string              `json:"authKeyPrevious"`
 }
 
 func (c *TunnelConfig) Build() (proto.Message, error) {
@@ -78,6 +79,7 @@ func (c *TunnelConfig) Build() (proto.Message, error) {
 		AlertSilenceFile:            c.AlertSilenceFile,
 		AlertWebhookHeaders:         c.AlertWebhookHeaders,
 		AlertThreshold:              c.AlertThreshold,
+		AuthKeyPrevious:             c.AuthKeyPrevious,
 	}
 	for _, p := range c.Pairs {
 		pairConfig := &tunnel.PairConfig{Pair: p.Pair, Outbound: p.Outbound}

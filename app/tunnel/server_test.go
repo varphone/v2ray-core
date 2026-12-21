@@ -232,3 +232,28 @@ func TestServerTrafficMetricWrappers(t *testing.T) {
 		t.Fatalf("bytesDown=%d want 6", metrics.bytesDown.Load())
 	}
 }
+
+func TestServerVerifyTokenWithPreviousKey(t *testing.T) {
+	oldKey := bytes.Repeat([]byte{0x21}, 32)
+	newKey := bytes.Repeat([]byte{0x22}, 32)
+	now := time.Now()
+	oldToken, err := SignToken(oldKey, TokenPayload{PairID: "p", NodeID: "n", ExpiresAt: now.Add(time.Hour).Unix()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	newToken, err := SignToken(newKey, TokenPayload{PairID: "p", NodeID: "n", ExpiresAt: now.Add(time.Hour).Unix()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := &tunnelServer{authKey: newKey, previousAuthKeys: [][]byte{oldKey}}
+	if payload, err := server.verifyToken(oldToken, now); err != nil || payload.PairID != "p" {
+		t.Fatalf("old token rejected: %+v %v", payload, err)
+	}
+	if payload, err := server.verifyToken(newToken, now); err != nil || payload.NodeID != "n" {
+		t.Fatalf("new token rejected: %+v %v", payload, err)
+	}
+	unknown, _ := SignToken(bytes.Repeat([]byte{0x23}, 32), TokenPayload{PairID: "p", NodeID: "n"})
+	if _, err := server.verifyToken(unknown, now); err == nil {
+		t.Fatal("unknown token accepted")
+	}
+}

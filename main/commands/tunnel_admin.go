@@ -2,7 +2,10 @@ package commands
 
 import (
 	"fmt"
+	"os"
+	"os/user"
 	"strings"
+	"time"
 
 	"github.com/v2fly/v2ray-core/v5/app/tunnel"
 	"github.com/v2fly/v2ray-core/v5/main/commands/base"
@@ -10,7 +13,7 @@ import (
 
 var CmdTunnelAdmin = &base.Command{
 	CustomFlags: true,
-	UsageLine:   "{{.Exec}} tunnel-admin [action] [-pair id] [-node id] [-services list] [-revoked-file path] [-acl-file path] [-dry-run] [-json]",
+	UsageLine:   "{{.Exec}} tunnel-admin [action] [-pair id] [-node id] [-services list] [-revoked-file path] [-acl-file path] [-audit-file path] [-dry-run] [-json]",
 	Short:       "manage tunnel node revocations and service ACL rules",
 	Long: `Manage file-based tunnel revocation and ACL entries.
 
@@ -34,6 +37,7 @@ func executeTunnelAdmin(cmd *base.Command, args []string) {
 	services := cmd.Flag.String("services", "", "")
 	revokedFile := cmd.Flag.String("revoked-file", "/etc/v2ray/tunnel-revoked", "")
 	aclFile := cmd.Flag.String("acl-file", "/etc/v2ray/tunnel-acl", "")
+	auditFile := cmd.Flag.String("audit-file", "/var/log/v2ray/tunnel-admin-audit.jsonl", "")
 	dryRun := cmd.Flag.Bool("dry-run", false, "")
 	jsonOutput := cmd.Flag.Bool("json", false, "")
 	if len(args) == 0 {
@@ -68,6 +72,7 @@ func executeTunnelAdmin(cmd *base.Command, args []string) {
 			fail("%s", err)
 			return
 		}
+		writeAdminAudit(result, *auditFile, action)
 		printAdminResult(*jsonOutput, action, result)
 	case "acl-set":
 		if *pair == "" || *node == "" || strings.TrimSpace(*services) == "" {
@@ -79,6 +84,7 @@ func executeTunnelAdmin(cmd *base.Command, args []string) {
 			fail("%s", err)
 			return
 		}
+		writeAdminAudit(result, *auditFile, action)
 		printAdminResult(*jsonOutput, action, result)
 	case "acl-remove":
 		if *pair == "" || *node == "" {
@@ -90,6 +96,7 @@ func executeTunnelAdmin(cmd *base.Command, args []string) {
 			fail("%s", err)
 			return
 		}
+		writeAdminAudit(result, *auditFile, action)
 		printAdminResult(*jsonOutput, action, result)
 	case "list":
 		revocations, err := tunnel.ReadRevocations(*revokedFile)
@@ -131,6 +138,7 @@ func printAdminResult(jsonOutput bool, action string, result *tunnel.AdminResult
 			"ok": true, "action": result.Action, "file": result.File,
 			"pairId": result.PairID, "nodeId": result.NodeID, "services": result.Services,
 			"changed": result.Changed, "dryRun": result.DryRun, "backup": result.Backup,
+			"auditError": result.AuditError,
 		})
 		return
 	}
@@ -142,8 +150,35 @@ func printAdminResult(jsonOutput bool, action string, result *tunnel.AdminResult
 		if result.DryRun {
 			fmt.Print(" [dry-run]")
 		}
+		if result.AuditError != "" {
+			fmt.Printf(" (audit error: %s)", result.AuditError)
+		}
 		fmt.Println()
 		return
 	}
 	fmt.Printf("%s: unchanged %s\n", action, result.File)
+	if result.AuditError != "" {
+		fmt.Fprintf(os.Stderr, "audit log error: %s\n", result.AuditError)
+	}
+}
+
+func writeAdminAudit(result *tunnel.AdminResult, auditFile, action string) {
+	if result == nil || auditFile == "" || result.DryRun || !result.Changed {
+		return
+	}
+	actor := os.Getenv("SUDO_USER")
+	if actor == "" {
+		if current, err := user.Current(); err == nil {
+			actor = current.Username
+		}
+	}
+	host, _ := os.Hostname()
+	entry := tunnel.AdminAuditEntry{
+		Time: time.Now().UTC().Format(time.RFC3339Nano), Actor: actor, Host: host,
+		Action: action, File: result.File, PairID: result.PairID, NodeID: result.NodeID,
+		Services: result.Services, Changed: result.Changed, Backup: result.Backup,
+	}
+	if err := tunnel.AppendAdminAudit(auditFile, entry); err != nil {
+		result.AuditError = err.Error()
+	}
 }

@@ -351,6 +351,19 @@ func doctorServerConfig(cfg *v4.TunnelConfig, statusFileFlag, revokedFileFlag, a
 	} else {
 		add("auth-key", "ok", "configured")
 	}
+	if len(cfg.AuthKeyPrevious) > 0 {
+		valid := 0
+		for _, encoded := range cfg.AuthKeyPrevious {
+			if _, err := tunnel.DecodeAuthKey(encoded); err == nil {
+				valid++
+			}
+		}
+		if valid != len(cfg.AuthKeyPrevious) {
+			add("auth-key.previous", "error", fmt.Sprintf("%d of %d previous auth keys are invalid", len(cfg.AuthKeyPrevious)-valid, len(cfg.AuthKeyPrevious)))
+		} else {
+			add("auth-key.previous", "ok", fmt.Sprintf("%d previous auth keys configured for rotation", valid))
+		}
+	}
 	statusFile := statusFileFlag
 	if statusFile == "" {
 		statusFile = cfg.StatusFile

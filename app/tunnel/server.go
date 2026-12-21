@@ -46,6 +46,7 @@ type tunnelServer struct {
 	ctx                         context.Context
 	om                          outbound.Manager
 	authKey                     []byte
+	previousAuthKeys            [][]byte
 	maxPairs                    int
 	maxNodes                    int
 	maxStreams                  uint32
@@ -91,6 +92,14 @@ func newTunnelServer(ctx context.Context, om outbound.Manager, config *Config) (
 	if err != nil {
 		return nil, err
 	}
+	previousAuthKeys := make([][]byte, 0, len(config.AuthKeyPrevious))
+	for _, encoded := range config.AuthKeyPrevious {
+		previous, err := DecodeAuthKey(encoded)
+		if err != nil {
+			return nil, newError("invalid previous tunnel authKey").Base(err)
+		}
+		previousAuthKeys = append(previousAuthKeys, previous)
+	}
 	maxPairs := int(config.MaxPairs)
 	if maxPairs <= 0 {
 		maxPairs = 1000
@@ -115,6 +124,7 @@ func newTunnelServer(ctx context.Context, om outbound.Manager, config *Config) (
 		ctx:                         ctx,
 		om:                          om,
 		authKey:                     key,
+		previousAuthKeys:            previousAuthKeys,
 		maxPairs:                    maxPairs,
 		maxNodes:                    maxNodes,
 		maxStreams:                  maxStreams,
@@ -138,6 +148,19 @@ func newTunnelServer(ctx context.Context, om outbound.Manager, config *Config) (
 		stop:                        make(chan struct{}),
 		cleanupDone:                 make(chan struct{}),
 	}, nil
+}
+
+func (s *tunnelServer) verifyToken(token string, now time.Time) (*TokenPayload, error) {
+	payload, err := VerifyToken(s.authKey, token, now)
+	if err == nil {
+		return payload, nil
+	}
+	for _, previous := range s.previousAuthKeys {
+		if payload, previousErr := VerifyToken(previous, token, now); previousErr == nil {
+			return payload, nil
+		}
+	}
+	return nil, err
 }
 
 func (s *tunnelServer) Tag() string {
@@ -476,7 +499,7 @@ func (s *tunnelServer) Dispatch(ctx context.Context, link *transport.Link) {
 		closeLink(link)
 		return
 	}
-	payload, err := VerifyToken(s.authKey, token, time.Now())
+	payload, err := s.verifyToken(token, time.Now())
 	if err != nil {
 		s.authFailures.Add(1)
 		pairID, nodeID := "", ""

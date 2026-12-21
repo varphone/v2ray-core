@@ -260,6 +260,7 @@ type Config struct {
 	AlertSilenceFile            string                 `protobuf:"bytes,22,opt,name=alert_silence_file,json=alertSilenceFile,proto3" json:"alert_silence_file,omitempty"`
 	AlertWebhookHeaders         map[string]string      `protobuf:"bytes,23,rep,name=alert_webhook_headers,json=alertWebhookHeaders,proto3" json:"alert_webhook_headers,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	AlertThreshold              uint32                 `protobuf:"varint,24,opt,name=alert_threshold,json=alertThreshold,proto3" json:"alert_threshold,omitempty"`
+	AuthKeyPrevious             []string               `protobuf:"bytes,25,rep,name=auth_key_previous,json=authKeyPrevious,proto3" json:"auth_key_previous,omitempty"`
 	unknownFields               protoimpl.UnknownFields
 	sizeCache                   protoimpl.SizeCache
 }
@@ -462,6 +463,13 @@ func (x *Config) GetAlertThreshold() uint32 {
 	return 0
 }
 
+func (x *Config) GetAuthKeyPrevious() []string {
+	if x != nil {
+		return x.AuthKeyPrevious
+	}
+	return nil
+}
+
 var File_app_tunnel_config_proto protoreflect.FileDescriptor
 
 const file_app_tunnel_config_proto_rawDesc = "" +
@@ -483,7 +491,7 @@ const file_app_tunnel_config_proto_rawDesc = "" +
 	"\x04pair\x18\x01 \x01(\tR\x04pair\x12\x1a\n" +
 	"\boutbound\x18\x02 \x01(\tR\boutbound\x12;\n" +
 	"\x06expose\x18\x03 \x03(\v2#.v2ray.core.app.tunnel.ExposeConfigR\x06expose\x12@\n" +
-	"\bforwards\x18\x04 \x03(\v2$.v2ray.core.app.tunnel.ForwardConfigR\bforwards\"\xcd\t\n" +
+	"\bforwards\x18\x04 \x03(\v2$.v2ray.core.app.tunnel.ForwardConfigR\bforwards\"\xf9\t\n" +
 	"\x06Config\x12\x12\n" +
 	"\x04role\x18\x01 \x01(\tR\x04role\x12\x12\n" +
 	"\x04pair\x18\x02 \x01(\tR\x04pair\x12\x1a\n" +
@@ -510,7 +518,8 @@ const file_app_tunnel_config_proto_rawDesc = "" +
 	"\x14alert_webhook_secret\x18\x15 \x01(\tR\x12alertWebhookSecret\x12,\n" +
 	"\x12alert_silence_file\x18\x16 \x01(\tR\x10alertSilenceFile\x12j\n" +
 	"\x15alert_webhook_headers\x18\x17 \x03(\v26.v2ray.core.app.tunnel.Config.AlertWebhookHeadersEntryR\x13alertWebhookHeaders\x12'\n" +
-	"\x0falert_threshold\x18\x18 \x01(\rR\x0ealertThreshold\x1aF\n" +
+	"\x0falert_threshold\x18\x18 \x01(\rR\x0ealertThreshold\x12*\n" +
+	"\x11auth_key_previous\x18\x19 \x03(\tR\x0fauthKeyPrevious\x1aF\n" +
 	"\x18AlertWebhookHeadersEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01:\x15\x82\xb5\x18\x11\n" +

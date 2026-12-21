@@ -1,6 +1,7 @@
 package tunnel
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -101,5 +102,28 @@ func TestAdminFilesPreserveCommentsAndDryRun(t *testing.T) {
 	}
 	if _, err := SetACLFile(path, "pair-a", "node-1", []string{"bad service"}, false); err == nil {
 		t.Fatal("expected invalid service error")
+	}
+}
+
+func TestAppendAdminAudit(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "audit.jsonl")
+	entry := AdminAuditEntry{Actor: "tester", Host: "host", Action: "revoke", File: "/tmp/revoked", PairID: "pair-a", NodeID: "node-1", Changed: true, Backup: "/tmp/revoked.bak"}
+	if err := AppendAdminAudit(path, entry); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got AdminAuditEntry
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Actor != "tester" || got.Action != "revoke" || got.PairID != "pair-a" || got.NodeID != "node-1" || !got.Changed {
+		t.Fatalf("unexpected audit entry: %+v", got)
+	}
+	if got.Time == "" {
+		t.Fatal("audit entry has no timestamp")
 	}
 }

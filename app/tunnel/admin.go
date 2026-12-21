@@ -1,6 +1,7 @@
 package tunnel
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"sort"
@@ -17,15 +18,68 @@ type AdminEntry struct {
 
 // AdminResult is returned by file-based admin operations.
 type AdminResult struct {
-	Action   string       `json:"action"`
-	File     string       `json:"file"`
-	PairID   string       `json:"pairId,omitempty"`
-	NodeID   string       `json:"nodeId,omitempty"`
-	Services []string     `json:"services,omitempty"`
-	Changed  bool         `json:"changed"`
-	DryRun   bool         `json:"dryRun"`
-	Backup   string       `json:"backup,omitempty"`
-	Entries  []AdminEntry `json:"entries,omitempty"`
+	Action     string       `json:"action"`
+	File       string       `json:"file"`
+	PairID     string       `json:"pairId,omitempty"`
+	NodeID     string       `json:"nodeId,omitempty"`
+	Services   []string     `json:"services,omitempty"`
+	Changed    bool         `json:"changed"`
+	DryRun     bool         `json:"dryRun"`
+	Backup     string       `json:"backup,omitempty"`
+	AuditError string       `json:"auditError,omitempty"`
+	Entries    []AdminEntry `json:"entries,omitempty"`
+}
+
+// AdminAuditEntry records one applied tunnel administration change.
+type AdminAuditEntry struct {
+	Time     string   `json:"time"`
+	Actor    string   `json:"actor,omitempty"`
+	Host     string   `json:"host,omitempty"`
+	Action   string   `json:"action"`
+	File     string   `json:"file"`
+	PairID   string   `json:"pairId,omitempty"`
+	NodeID   string   `json:"nodeId,omitempty"`
+	Services []string `json:"services,omitempty"`
+	Changed  bool     `json:"changed"`
+	Backup   string   `json:"backup,omitempty"`
+}
+
+// AppendAdminAudit appends a JSONL audit record. It returns an error if the
+// record could not be written.
+func AppendAdminAudit(file string, entry AdminAuditEntry) error {
+	if file == "" {
+		return nil
+	}
+	if entry.Time == "" {
+		entry.Time = time.Now().UTC().Format(time.RFC3339Nano)
+	}
+	data, err := json.Marshal(entry)
+	if err != nil {
+		return newError("failed to encode admin audit record").Base(err)
+	}
+	data = append(data, '\n')
+	dir := filepath.Dir(file)
+	if dir != "." {
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			return newError("failed to create admin audit directory").Base(err)
+		}
+	}
+	eventLogMu.Lock()
+	defer eventLogMu.Unlock()
+	rotateEventLog(file, eventLogMaxBytes)
+	f, err := os.OpenFile(file, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
+	if err != nil {
+		return newError("failed to open admin audit log").Base(err)
+	}
+	_, writeErr := f.Write(data)
+	closeErr := f.Close()
+	if writeErr != nil {
+		return newError("failed to write admin audit log").Base(writeErr)
+	}
+	if closeErr != nil {
+		return newError("failed to close admin audit log").Base(closeErr)
+	}
+	return nil
 }
 
 func readAdminLines(path string) ([]string, []byte, bool, error) {

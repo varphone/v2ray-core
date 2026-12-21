@@ -59,4 +59,5 @@ message Config {
   string alert_silence_file = 22;
   map<string, string> alert_webhook_headers = 23;
   uint32 alert_threshold = 24;
+  repeated string auth_key_previous = 25;
 }

@@ -198,6 +198,7 @@ func executeTunnelConfig(cmd *base.Command, args []string) {
 
 	manifestPath := filepath.Join(*outDir, "manifest.json")
 	removedFiles := make([]string, 0)
+	removedBackups := make(map[string]string)
 	if *reconcile {
 		if manifestData, err := os.ReadFile(manifestPath); err == nil {
 			var previous tunnel.Manifest
@@ -239,11 +240,19 @@ func executeTunnelConfig(cmd *base.Command, args []string) {
 			}
 			_ = os.Chmod(path, 0600)
 		}
+		stamp := time.Now().UTC().Format("20060102-150405.000000000")
 		for _, name := range removedFiles {
-			if err := os.Remove(filepath.Join(*outDir, name)); err != nil && !os.IsNotExist(err) {
-				fail("failed to remove stale config %s: %s", name, err)
+			path := filepath.Join(*outDir, name)
+			backupName := name + ".bak-" + stamp
+			backupPath := filepath.Join(*outDir, backupName)
+			if err := os.Rename(path, backupPath); err != nil {
+				if os.IsNotExist(err) {
+					continue
+				}
+				fail("failed to back up stale config %s: %s", name, err)
 				return
 			}
+			removedBackups[name] = backupName
 		}
 		manifestData, err := json.MarshalIndent(result.Manifest, "", "  ")
 		if err != nil {
@@ -260,17 +269,18 @@ func executeTunnelConfig(cmd *base.Command, args []string) {
 
 	if *jsonOutput {
 		envelope := map[string]interface{}{
-			"ok":           true,
-			"dryRun":       *dryRun,
-			"reconcile":    *reconcile,
-			"force":        *force,
-			"outDir":       *outDir,
-			"manifestPath": manifestPath,
-			"canApply":     canApply,
-			"conflicts":    conflicts,
-			"removed":      removedFiles,
-			"files":        files,
-			"manifest":     result.Manifest,
+			"ok":             true,
+			"dryRun":         *dryRun,
+			"reconcile":      *reconcile,
+			"force":          *force,
+			"outDir":         *outDir,
+			"manifestPath":   manifestPath,
+			"canApply":       canApply,
+			"conflicts":      conflicts,
+			"removed":        removedFiles,
+			"removedBackups": removedBackups,
+			"files":          files,
+			"manifest":       result.Manifest,
 		}
 		data, _ := json.MarshalIndent(envelope, "", "  ")
 		fmt.Println(string(data))
@@ -281,6 +291,9 @@ func executeTunnelConfig(cmd *base.Command, args []string) {
 			fmt.Printf("remove %s\n", filepath.Join(*outDir, name))
 		} else {
 			fmt.Printf("removed %s\n", filepath.Join(*outDir, name))
+			if backup, ok := removedBackups[name]; ok {
+				fmt.Printf("backup %s\n", filepath.Join(*outDir, backup))
+			}
 		}
 	}
 	for _, file := range files {
