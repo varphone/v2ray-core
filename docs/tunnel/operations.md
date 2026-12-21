@@ -19,7 +19,7 @@
 
 ## 初始部署
 
-### 1. 安装 V2Ray 5.60.0
+### 1. 安装 V2Ray 5.60.1
 
 确认二进制版本：
 
@@ -312,6 +312,8 @@ v2ray tunnel-mcp -ssh user@host -sudo
 MCP resources：`tunnel://status`、`tunnel://metrics/history`。
 
 ## 升级到 5.60.0
+
+5.60.1 相对 5.60.0 仅修正客户端 firstByte 指标，不引入配置变更；以下为 5.60.0 的配置升级注意事项。
 
 升级前确认：
 

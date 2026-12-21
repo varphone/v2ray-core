@@ -200,7 +200,7 @@ v2ray tunnel-config --spec devices.json --out ./clients --dry-run --json
 
 ### 工具列表只有只读工具
 
-5.60.0 默认只读。需要修改类工具时使用：
+5.60.0 及以上默认只读。需要修改类工具时使用：
 
 ```bash
 v2ray tunnel-mcp -allow-mutations
