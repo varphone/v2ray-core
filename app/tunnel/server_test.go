@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/v2fly/v2ray-core/v5/common/buf"
 	"github.com/v2fly/v2ray-core/v5/transport"
 	"github.com/v2fly/v2ray-core/v5/transport/pipe"
 )
@@ -91,5 +92,56 @@ func TestForwardStreamLimitReservation(t *testing.T) {
 	dispatcher.active.Add(-1)
 	if !dispatcher.reserveStream() {
 		t.Fatal("reservation after release failed")
+	}
+}
+
+func TestACLFileLoading(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "acl")
+	if err := os.WriteFile(path, []byte("pair-a node-1 ssh,web\npair-b node-2 *\n# comment\ninvalid\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	server := &tunnelServer{aclFile: path, acl: map[string]map[string]bool{}}
+	server.loadACL()
+	if !server.serviceAllowed("pair-a", "node-1", "ssh") || !server.serviceAllowed("pair-a", "node-1", "web") {
+		t.Fatal("allowed services were rejected")
+	}
+	if server.serviceAllowed("pair-a", "node-1", "sql") {
+		t.Fatal("unlisted service was allowed")
+	}
+	if !server.serviceAllowed("pair-b", "node-2", "anything") {
+		t.Fatal("wildcard ACL was rejected")
+	}
+	if !server.serviceAllowed("pair-c", "node-3", "anything") {
+		t.Fatal("node without ACL should be allowed")
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	server.loadACL()
+	if !server.serviceAllowed("pair-a", "node-1", "sql") {
+		t.Fatal("removed ACL was not cleared")
+	}
+}
+
+func TestUDPFrameRoundTrip(t *testing.T) {
+	upR, upW := pipe.New()
+	go func() {
+		defer upW.Close()
+		if err := writeUDPFrame(upW, []byte("hello")); err != nil {
+			t.Error(err)
+		}
+		if err := writeUDPFrame(upW, []byte{}); err != nil {
+			t.Error(err)
+		}
+	}()
+	reader := &buf.BufferedReader{Reader: upR}
+	payload, err := readUDPFrame(reader)
+	if err != nil || string(payload) != "hello" {
+		t.Fatalf("first frame: %q %v", payload, err)
+	}
+	payload, err = readUDPFrame(reader)
+	if err != nil || len(payload) != 0 {
+		t.Fatalf("second frame: %q %v", payload, err)
 	}
 }

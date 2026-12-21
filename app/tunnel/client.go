@@ -42,6 +42,7 @@ type tunnelClient struct {
 	mu            sync.RWMutex
 	forwardWorker *mux.ClientWorker
 	listeners     []net.Listener
+	udpListeners  []*stdnet.UDPConn
 	wg            sync.WaitGroup
 	closeOnce     sync.Once
 }
@@ -77,7 +78,7 @@ func newTunnelClient(ctx context.Context, om outbound.Manager, config *Config) (
 		if network == "" {
 			network = "tcp"
 		}
-		if network != "tcp" {
+		if network != "tcp" && network != "udp" {
 			return nil, newError("unsupported tunnel expose network: ", network)
 		}
 		client.expose[entry.Name] = exposeEntry{name: entry.Name, target: entry.Target, network: network}
@@ -103,7 +104,7 @@ func newTunnelClient(ctx context.Context, om outbound.Manager, config *Config) (
 		if network == "" {
 			network = "tcp"
 		}
-		if network != "tcp" {
+		if network != "tcp" && network != "udp" {
 			return nil, newError("unsupported tunnel forward network: ", network)
 		}
 		client.forwards = append(client.forwards, forwardEntry{
@@ -120,11 +121,27 @@ func (c *tunnelClient) Start() error {
 	c.ctx, c.cancel = context.WithCancel(c.ctx)
 
 	for _, entry := range c.forwards {
+		if entry.network == "udp" {
+			udpAddr, err := stdnet.ResolveUDPAddr("udp", entry.listen)
+			if err != nil {
+				c.closeListeners()
+				c.cancel()
+				return newError("invalid tunnel UDP listen address: ", entry.listen).Base(err)
+			}
+			udpConn, err := stdnet.ListenUDP("udp", udpAddr)
+			if err != nil {
+				c.closeListeners()
+				c.cancel()
+				return newError("failed to listen for tunnel UDP forward: ", entry.listen).Base(err)
+			}
+			c.udpListeners = append(c.udpListeners, udpConn)
+			c.wg.Add(1)
+			go c.udpAcceptLoop(udpConn, entry)
+			continue
+		}
 		listener, err := stdnet.Listen("tcp", entry.listen)
 		if err != nil {
-			for _, l := range c.listeners {
-				_ = l.Close()
-			}
+			c.closeListeners()
 			c.cancel()
 			return newError("failed to listen for tunnel forward: ", entry.listen).Base(err)
 		}
@@ -143,14 +160,21 @@ func (c *tunnelClient) Start() error {
 	return nil
 }
 
+func (c *tunnelClient) closeListeners() {
+	for _, listener := range c.listeners {
+		_ = listener.Close()
+	}
+	for _, conn := range c.udpListeners {
+		_ = conn.Close()
+	}
+}
+
 func (c *tunnelClient) Close() error {
 	c.closeOnce.Do(func() {
 		if c.cancel != nil {
 			c.cancel()
 		}
-		for _, listener := range c.listeners {
-			_ = listener.Close()
-		}
+		c.closeListeners()
 		c.mu.Lock()
 		worker := c.forwardWorker
 		c.mu.Unlock()
@@ -364,13 +388,16 @@ func (d *tunnelExposeDispatcher) Start() error { return nil }
 func (d *tunnelExposeDispatcher) Close() error { return nil }
 
 func (d *tunnelExposeDispatcher) Dispatch(ctx context.Context, dest net.Destination) (*transport.Link, error) {
-	if !dest.Address.Family().IsDomain() || dest.Network != net.Network_TCP {
-		return nil, newError("tunnel expose target must be a tcp service name")
+	if !dest.Address.Family().IsDomain() {
+		return nil, newError("tunnel expose target must be a service name")
 	}
 	service := dest.Address.Domain()
 	entry, found := d.client.expose[service]
 	if !found {
 		return nil, newError("tunnel service not exposed: ", service)
+	}
+	if entry.network == "udp" {
+		return dispatchUDPExpose(ctx, entry)
 	}
 	conn, err := (&stdnet.Dialer{Timeout: 10 * time.Second}).DialContext(ctx, "tcp", entry.target)
 	if err != nil {

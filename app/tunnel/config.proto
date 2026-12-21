@@ -38,4 +38,5 @@ message Config {
   uint32 max_forward_channels_per_node = 10;
   string revocation_file = 11;
   string status_file = 12;
+  string acl_file = 13;
 }

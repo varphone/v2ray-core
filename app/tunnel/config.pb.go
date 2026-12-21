@@ -172,6 +172,7 @@ type Config struct {
 	MaxForwardChannelsPerNode uint32                 `protobuf:"varint,10,opt,name=max_forward_channels_per_node,json=maxForwardChannelsPerNode,proto3" json:"max_forward_channels_per_node,omitempty"`
 	RevocationFile            string                 `protobuf:"bytes,11,opt,name=revocation_file,json=revocationFile,proto3" json:"revocation_file,omitempty"`
 	StatusFile                string                 `protobuf:"bytes,12,opt,name=status_file,json=statusFile,proto3" json:"status_file,omitempty"`
+	AclFile                   string                 `protobuf:"bytes,13,opt,name=acl_file,json=aclFile,proto3" json:"acl_file,omitempty"`
 	unknownFields             protoimpl.UnknownFields
 	sizeCache                 protoimpl.SizeCache
 }
@@ -290,6 +291,13 @@ func (x *Config) GetStatusFile() string {
 	return ""
 }
 
+func (x *Config) GetAclFile() string {
+	if x != nil {
+		return x.AclFile
+	}
+	return ""
+}
+
 var File_app_tunnel_config_proto protoreflect.FileDescriptor
 
 const file_app_tunnel_config_proto_rawDesc = "" +
@@ -304,7 +312,7 @@ const file_app_tunnel_config_proto_rawDesc = "" +
 	"\aservice\x18\x02 \x01(\tR\aservice\x12\x16\n" +
 	"\x06listen\x18\x03 \x01(\tR\x06listen\x12\x12\n" +
 	"\x04peer\x18\x04 \x01(\tR\x04peer\x12\x18\n" +
-	"\anetwork\x18\x05 \x01(\tR\anetwork\"\x84\x04\n" +
+	"\anetwork\x18\x05 \x01(\tR\anetwork\"\x9f\x04\n" +
 	"\x06Config\x12\x12\n" +
 	"\x04role\x18\x01 \x01(\tR\x04role\x12\x12\n" +
 	"\x04pair\x18\x02 \x01(\tR\x04pair\x12\x1a\n" +
@@ -319,7 +327,8 @@ const file_app_tunnel_config_proto_rawDesc = "" +
 	" \x01(\rR\x19maxForwardChannelsPerNode\x12'\n" +
 	"\x0frevocation_file\x18\v \x01(\tR\x0erevocationFile\x12\x1f\n" +
 	"\vstatus_file\x18\f \x01(\tR\n" +
-	"statusFile:\x15\x82\xb5\x18\x11\n" +
+	"statusFile\x12\x19\n" +
+	"\bacl_file\x18\r \x01(\tR\aaclFile:\x15\x82\xb5\x18\x11\n" +
 	"\aservice\x12\x06tunnelB`\n" +
 	"\x19com.v2ray.core.app.tunnelP\x01Z)github.com/v2fly/v2ray-core/v5/app/tunnel\xaa\x02\x15V2Ray.Core.App.Tunnelb\x06proto3"
 

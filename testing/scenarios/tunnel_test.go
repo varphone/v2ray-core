@@ -263,3 +263,146 @@ func TestTunnelMultipleServicesBothDirections(t *testing.T) {
 		time.Sleep(200 * time.Millisecond)
 	}
 }
+
+func startTunnelUDPServer(t *testing.T) (string, func()) {
+	t.Helper()
+	conn, err := stdnet.ListenUDP("udp", &stdnet.UDPAddr{IP: stdnet.ParseIP("127.0.0.1"), Port: 0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		buf := make([]byte, 65535)
+		for {
+			n, addr, err := conn.ReadFromUDP(buf)
+			if err != nil {
+				return
+			}
+			_, _ = conn.WriteToUDP(buf[:n], addr)
+		}
+	}()
+	return conn.LocalAddr().String(), func() { _ = conn.Close() }
+}
+
+func TestTunnelUDPForward(t *testing.T) {
+	tunnelID := protocol.NewID(uuid.New())
+	tunnelPort := tcp.PickPort()
+	key := bytes.Repeat([]byte{0x5b}, 32)
+	authKey := base64.RawURLEncoding.EncodeToString(key)
+	now := time.Now().Unix()
+	tokenA, err := tunnel.SignToken(key, tunnel.TokenPayload{PairID: "pair-udp", NodeID: "node-a", ExpiresAt: now + 3600})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tokenB, err := tunnel.SignToken(key, tunnel.TokenPayload{PairID: "pair-udp", NodeID: "node-b", ExpiresAt: now + 3600})
+	if err != nil {
+		t.Fatal(err)
+	}
+	target, closeTarget := startTunnelUDPServer(t)
+	defer closeTarget()
+	forwardPort := tcp.PickPort()
+
+	serverConfig := &core.Config{
+		App: []*anypb.Any{
+			serial.ToTypedMessage(&tunnel.Config{
+				Role:              "server",
+				AuthKey:           authKey,
+				MaxPairs:          10,
+				MaxNodesPerPair:   4,
+				MaxStreamsPerNode: 32,
+			}),
+			serial.ToTypedMessage(&router.Config{
+				Rule: []*router.RoutingRule{{
+					InboundTag: []string{"tunnel-in"},
+					TargetTag:  &router.RoutingRule_Tag{Tag: "tunnel"},
+				}},
+			}),
+		},
+		Inbound: []*core.InboundHandlerConfig{{
+			Tag: "tunnel-in",
+			ReceiverSettings: serial.ToTypedMessage(&proxyman.ReceiverConfig{
+				PortRange: net.SinglePortRange(tunnelPort),
+				Listen:    net.NewIPOrDomain(net.LocalHostIP),
+			}),
+			ProxySettings: serial.ToTypedMessage(&inbound.Config{
+				User: []*protocol.User{{
+					Account: serial.ToTypedMessage(&vmess.Account{
+						Id:               tunnelID.String(),
+						AlterId:          0,
+						SecuritySettings: &protocol.SecurityConfig{Type: protocol.SecurityType_AES128_GCM},
+					}),
+				}},
+			}),
+		}},
+		Outbound: []*core.OutboundHandlerConfig{{
+			ProxySettings: serial.ToTypedMessage(&blackhole.Config{}),
+		}},
+	}
+
+	newClient := func(token string, expose []*tunnel.ExposeConfig, forwards []*tunnel.ForwardConfig) *core.Config {
+		return &core.Config{
+			App: []*anypb.Any{
+				serial.ToTypedMessage(&tunnel.Config{
+					Role:     "client",
+					Pair:     token,
+					Outbound: "tunnel-out",
+					Expose:   expose,
+					Forwards: forwards,
+				}),
+			},
+			Outbound: []*core.OutboundHandlerConfig{{
+				Tag: "tunnel-out",
+				ProxySettings: serial.ToTypedMessage(&outbound.Config{
+					Receiver: []*protocol.ServerEndpoint{{
+						Address: net.NewIPOrDomain(net.LocalHostIP),
+						Port:    uint32(tunnelPort),
+						User: []*protocol.User{{
+							Account: serial.ToTypedMessage(&vmess.Account{
+								Id:               tunnelID.String(),
+								AlterId:          0,
+								SecuritySettings: &protocol.SecurityConfig{Type: protocol.SecurityType_AES128_GCM},
+							}),
+						}},
+					}},
+				}),
+			}},
+		}
+	}
+
+	clientA := newClient(tokenA, nil, []*tunnel.ForwardConfig{{
+		Name:    "forward-udp",
+		Service: "udp-echo",
+		Listen:  "127.0.0.1:" + forwardPort.String(),
+		Network: "udp",
+	}})
+	clientB := newClient(tokenB, []*tunnel.ExposeConfig{{
+		Name:    "udp-echo",
+		Target:  target,
+		Network: "udp",
+	}}, nil)
+
+	servers, err := InitializeServerConfigs(serverConfig, clientA, clientB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer CloseAllServers(servers)
+
+	conn, err := stdnet.DialUDP("udp", nil, &stdnet.UDPAddr{IP: stdnet.ParseIP("127.0.0.1"), Port: int(forwardPort)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	deadline := time.Now().Add(15 * time.Second)
+	for {
+		_ = conn.SetDeadline(time.Now().Add(500 * time.Millisecond))
+		if _, err := conn.Write([]byte("udp-ping")); err == nil {
+			buf := make([]byte, 32)
+			if n, err := conn.Read(buf); err == nil && string(buf[:n]) == "udp-ping" {
+				return
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("UDP datagram did not round-trip through tunnel")
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+}

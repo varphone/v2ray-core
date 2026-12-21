@@ -44,16 +44,19 @@ type tunnelServer struct {
 	maxForwardChannels int
 	revocationFile     string
 	statusFile         string
+	aclFile            string
 
 	access          sync.Mutex
 	pairs           map[string]map[string]*serverNode
 	forwardChannels map[string]map[string][]*forwardChannel
 	forwardStreams  map[string]map[string]*atomic.Int32
 	revoked         map[string]bool
+	acl             map[string]map[string]bool
 
 	authSuccess     atomic.Uint64
 	authFailures    atomic.Uint64
 	limitRejections atomic.Uint64
+	aclRejections   atomic.Uint64
 	startedAt       time.Time
 
 	stop        chan struct{}
@@ -96,10 +99,12 @@ func newTunnelServer(ctx context.Context, om outbound.Manager, config *Config) (
 		maxForwardChannels: maxForwardChannels,
 		revocationFile:     config.RevocationFile,
 		statusFile:         config.StatusFile,
+		aclFile:            config.AclFile,
 		pairs:              make(map[string]map[string]*serverNode),
 		forwardChannels:    make(map[string]map[string][]*forwardChannel),
 		forwardStreams:     make(map[string]map[string]*atomic.Int32),
 		revoked:            make(map[string]bool),
+		acl:                make(map[string]map[string]bool),
 		startedAt:          time.Now(),
 		stop:               make(chan struct{}),
 		cleanupDone:        make(chan struct{}),
@@ -126,6 +131,7 @@ func (o *serverOutbound) Close() error { return nil }
 
 func (s *tunnelServer) Start() error {
 	s.loadRevocations()
+	s.loadACL()
 	if err := s.om.AddHandler(s.ctx, &serverOutbound{server: s}); err != nil {
 		return err
 	}
@@ -211,6 +217,56 @@ func (s *tunnelServer) loadRevocations() {
 	s.access.Unlock()
 }
 
+func (s *tunnelServer) loadACL() {
+	if s.aclFile == "" {
+		return
+	}
+	next := make(map[string]map[string]bool)
+	data, err := os.ReadFile(s.aclFile)
+	if err != nil && !os.IsNotExist(err) {
+		return
+	}
+	if err == nil {
+		for _, line := range strings.Split(string(data), "\n") {
+			line = strings.TrimSpace(line)
+			if line == "" || strings.HasPrefix(line, "#") {
+				continue
+			}
+			fields := strings.Fields(line)
+			if len(fields) < 3 {
+				continue
+			}
+			if !ValidateName(fields[0]) || !ValidateName(fields[1]) {
+				continue
+			}
+			allowed := make(map[string]bool)
+			for _, name := range strings.Split(fields[2], ",") {
+				if name == "*" {
+					allowed["*"] = true
+				} else if ValidateServiceName(name) {
+					allowed[name] = true
+				}
+			}
+			if len(allowed) > 0 {
+				next[revocationKey(fields[0], fields[1])] = allowed
+			}
+		}
+	}
+	s.access.Lock()
+	s.acl = next
+	s.access.Unlock()
+}
+
+func (s *tunnelServer) serviceAllowed(pairID, nodeID, service string) bool {
+	s.access.Lock()
+	defer s.access.Unlock()
+	allowed, found := s.acl[revocationKey(pairID, nodeID)]
+	if !found {
+		return true
+	}
+	return allowed["*"] || allowed[service]
+}
+
 func (s *tunnelServer) isRevokedLocked(pairID, nodeID string) bool {
 	return s.revoked[revocationKey(pairID, nodeID)]
 }
@@ -227,6 +283,7 @@ func tokenExpired(payload *TokenPayload, now time.Time) bool {
 
 func (s *tunnelServer) cleanup() {
 	s.loadRevocations()
+	s.loadACL()
 	now := time.Now()
 	s.access.Lock()
 	for pairID, nodes := range s.pairs {
@@ -288,6 +345,7 @@ func (s *tunnelServer) writeStatus() {
 		}
 	}
 	revoked := len(s.revoked)
+	aclEntries := len(s.acl)
 	s.access.Unlock()
 
 	status := map[string]interface{}{
@@ -301,6 +359,8 @@ func (s *tunnelServer) writeStatus() {
 		"authSuccess":     s.authSuccess.Load(),
 		"authFailures":    s.authFailures.Load(),
 		"limitRejections": s.limitRejections.Load(),
+		"aclEntries":      aclEntries,
+		"aclRejections":   s.aclRejections.Load(),
 	}
 	data, err := json.MarshalIndent(status, "", "  ")
 	if err != nil {
@@ -625,6 +685,10 @@ func (f *forwardDispatcher) Dispatch(ctx context.Context, dest net.Destination) 
 	if f.server.isRevoked(f.pairID, f.nodeID) {
 		f.server.limitRejections.Add(1)
 		return nil, newError("tunnel node is revoked")
+	}
+	if !f.server.serviceAllowed(f.pairID, f.nodeID, service) {
+		f.server.aclRejections.Add(1)
+		return nil, newError("tunnel service is not allowed for this node")
 	}
 	if !f.reserveStream() {
 		return nil, newError("tunnel forward stream limit reached")
