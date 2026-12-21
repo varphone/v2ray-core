@@ -87,11 +87,25 @@ func revocationKey(pairID, nodeID string) string {
 	return pairID + "\x00" + nodeID
 }
 
+func ensureSecretFileMode(path string) error {
+	info, err := os.Stat(path)
+	if err != nil {
+		return newError("failed to stat tunnel secret file").Base(err)
+	}
+	if info.Mode().Perm()&0077 != 0 {
+		return newError("tunnel secret file must not be accessible by group or others: ", path)
+	}
+	return nil
+}
+
 func newTunnelServer(ctx context.Context, om outbound.Manager, config *Config) (*tunnelServer, error) {
 	authKeyValue := config.AuthKey
 	if config.AuthKeyFile != "" {
 		if config.AuthKey != "" {
 			return nil, newError("tunnel authKey and authKeyFile cannot both be set")
+		}
+		if err := ensureSecretFileMode(config.AuthKeyFile); err != nil {
+			return nil, err
 		}
 		data, err := os.ReadFile(config.AuthKeyFile)
 		if err != nil {
@@ -110,6 +124,26 @@ func newTunnelServer(ctx context.Context, om outbound.Manager, config *Config) (
 			return nil, newError("invalid previous tunnel authKey").Base(err)
 		}
 		previousAuthKeys = append(previousAuthKeys, previous)
+	}
+	if config.AuthKeyPreviousFile != "" {
+		if err := ensureSecretFileMode(config.AuthKeyPreviousFile); err != nil {
+			return nil, err
+		}
+		data, err := os.ReadFile(config.AuthKeyPreviousFile)
+		if err != nil {
+			return nil, newError("failed to read tunnel authKeyPreviousFile").Base(err)
+		}
+		for _, line := range strings.Split(string(data), "\n") {
+			line = strings.TrimSpace(line)
+			if line == "" || strings.HasPrefix(line, "#") {
+				continue
+			}
+			previous, err := DecodeAuthKey(line)
+			if err != nil {
+				return nil, newError("invalid previous tunnel authKey in authKeyPreviousFile").Base(err)
+			}
+			previousAuthKeys = append(previousAuthKeys, previous)
+		}
 	}
 	maxPairs := int(config.MaxPairs)
 	if maxPairs <= 0 {

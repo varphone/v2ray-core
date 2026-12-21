@@ -17,7 +17,7 @@ import (
 
 var CmdTunnelMCP = &base.Command{
 	CustomFlags: true,
-	UsageLine:   "{{.Exec}} tunnel-mcp [-ssh host] [-sudo] [-remote-binary path] [-read-only]",
+	UsageLine:   "{{.Exec}} tunnel-mcp [-ssh host] [-sudo] [-remote-binary path] [-read-only] [-ssh-strict-host-key]",
 	Short:       "MCP stdio bridge for tunnel diagnostics and administration",
 	Long: `Serve a small Model Context Protocol (MCP) bridge over stdin/stdout.
 
@@ -36,10 +36,11 @@ printed by the tools; authKey verification is local-only and is rejected with
 }
 
 var tunnelMCPRemote struct {
-	sshHost      string
-	remoteBinary string
-	sudo         bool
-	readOnly     bool
+	sshHost          string
+	remoteBinary     string
+	sudo             bool
+	readOnly         bool
+	sshStrictHostKey bool
 }
 
 type tunnelMCPRequest struct {
@@ -66,11 +67,13 @@ func executeTunnelMCP(cmd *base.Command, args []string) {
 	sudo := cmd.Flag.Bool("sudo", false, "")
 	remoteBinary := cmd.Flag.String("remote-binary", "/usr/local/v2ray/v2ray", "")
 	readOnly := cmd.Flag.Bool("read-only", false, "")
+	sshStrictHostKey := cmd.Flag.Bool("ssh-strict-host-key", true, "")
 	_ = cmd.Flag.Parse(args)
 	tunnelMCPRemote.sshHost = *sshHost
 	tunnelMCPRemote.sudo = *sudo
 	tunnelMCPRemote.remoteBinary = *remoteBinary
 	tunnelMCPRemote.readOnly = *readOnly
+	tunnelMCPRemote.sshStrictHostKey = *sshStrictHostKey
 	decoder := json.NewDecoder(os.Stdin)
 	encoder := json.NewEncoder(os.Stdout)
 	for {
@@ -444,7 +447,11 @@ func tunnelMCPRunCLIEnv(args []string, env map[string]string) (string, bool) {
 		}
 		remoteArgs = append(remoteArgs, tunnelMCPRemote.remoteBinary)
 		remoteArgs = append(remoteArgs, args...)
-		command = exec.CommandContext(ctx, "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", tunnelMCPRemote.sshHost, tunnelMCPRemoteShellJoin(remoteArgs))
+		hostKeyCheck := "accept-new"
+		if tunnelMCPRemote.sshStrictHostKey {
+			hostKeyCheck = "yes"
+		}
+		command = exec.CommandContext(ctx, "ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking="+hostKeyCheck, "-o", "ConnectTimeout=10", tunnelMCPRemote.sshHost, tunnelMCPRemoteShellJoin(remoteArgs))
 	} else {
 		executable, err := os.Executable()
 		if err != nil {

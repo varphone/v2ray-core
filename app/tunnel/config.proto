@@ -61,4 +61,5 @@ message Config {
   uint32 alert_threshold = 24;
   repeated string auth_key_previous = 25;
   string auth_key_file = 26;
+  string auth_key_previous_file = 27;
 }

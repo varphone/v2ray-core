@@ -55,6 +55,7 @@ type TunnelConfig struct {
 	AlertThreshold              uint32                `json:"alertThreshold"`
 	AuthKeyPrevious             []string              `json:"authKeyPrevious"`
 	AuthKeyFile                 string                `json:"authKeyFile"`
+	AuthKeyPreviousFile         string                `json:"authKeyPreviousFile"`
 }
 
 func (c *TunnelConfig) Build() (proto.Message, error) {
@@ -82,6 +83,7 @@ func (c *TunnelConfig) Build() (proto.Message, error) {
 		AlertThreshold:              c.AlertThreshold,
 		AuthKeyPrevious:             c.AuthKeyPrevious,
 		AuthKeyFile:                 c.AuthKeyFile,
+		AuthKeyPreviousFile:         c.AuthKeyPreviousFile,
 	}
 	for _, p := range c.Pairs {
 		pairConfig := &tunnel.PairConfig{Pair: p.Pair, Outbound: p.Outbound}

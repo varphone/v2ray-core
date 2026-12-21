@@ -367,17 +367,38 @@ func doctorServerConfig(cfg *v4.TunnelConfig, statusFileFlag, revokedFileFlag, a
 	} else {
 		add("auth-key", "ok", "configured")
 	}
-	if len(cfg.AuthKeyPrevious) > 0 {
-		valid := 0
-		for _, encoded := range cfg.AuthKeyPrevious {
-			if _, err := tunnel.DecodeAuthKey(encoded); err == nil {
-				valid++
+	previousTotal := len(cfg.AuthKeyPrevious)
+	previousValid := 0
+	for _, encoded := range cfg.AuthKeyPrevious {
+		if _, err := tunnel.DecodeAuthKey(encoded); err == nil {
+			previousValid++
+		}
+	}
+	if cfg.AuthKeyPreviousFile != "" {
+		if info, err := os.Stat(cfg.AuthKeyPreviousFile); err == nil && info.Mode().Perm()&0077 != 0 {
+			add("auth-key.previous.permissions", "warning", fmt.Sprintf("authKeyPreviousFile is accessible outside root (%o)", info.Mode().Perm()))
+		}
+		data, err := os.ReadFile(cfg.AuthKeyPreviousFile)
+		if err != nil {
+			add("auth-key.previous", "error", "failed to read authKeyPreviousFile: "+err.Error())
+		} else {
+			for _, line := range strings.Split(string(data), "\n") {
+				line = strings.TrimSpace(line)
+				if line == "" || strings.HasPrefix(line, "#") {
+					continue
+				}
+				previousTotal++
+				if _, err := tunnel.DecodeAuthKey(line); err == nil {
+					previousValid++
+				}
 			}
 		}
-		if valid != len(cfg.AuthKeyPrevious) {
-			add("auth-key.previous", "error", fmt.Sprintf("%d of %d previous auth keys are invalid", len(cfg.AuthKeyPrevious)-valid, len(cfg.AuthKeyPrevious)))
+	}
+	if previousTotal > 0 {
+		if previousValid != previousTotal {
+			add("auth-key.previous", "error", fmt.Sprintf("%d of %d previous auth keys are invalid", previousTotal-previousValid, previousTotal))
 		} else {
-			add("auth-key.previous", "ok", fmt.Sprintf("%d previous auth keys configured for rotation", valid))
+			add("auth-key.previous", "ok", fmt.Sprintf("%d previous auth keys configured for rotation", previousValid))
 		}
 	}
 	statusFile := statusFileFlag

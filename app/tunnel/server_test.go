@@ -284,3 +284,43 @@ func TestServerAuthKeyFile(t *testing.T) {
 		t.Fatal("missing authKeyFile accepted")
 	}
 }
+
+func TestServerAuthKeyPreviousFileAndPermissions(t *testing.T) {
+	oldKey := bytes.Repeat([]byte{0x51}, 32)
+	newKey := bytes.Repeat([]byte{0x52}, 32)
+	dir := t.TempDir()
+	currentPath := filepath.Join(dir, "current.key")
+	previousPath := filepath.Join(dir, "previous.key")
+	if err := os.WriteFile(currentPath, []byte(base64.RawURLEncoding.EncodeToString(newKey)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(previousPath, []byte("# old key\n"+base64.RawURLEncoding.EncodeToString(oldKey)+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	server, err := newTunnelServer(context.Background(), nil, &Config{AuthKeyFile: currentPath, AuthKeyPreviousFile: previousPath})
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldToken, err := SignToken(oldKey, TokenPayload{PairID: "p", NodeID: "n"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := server.verifyToken(oldToken, time.Now()); err != nil {
+		t.Fatalf("old key token rejected: %v", err)
+	}
+	if err := os.Chmod(currentPath, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := newTunnelServer(context.Background(), nil, &Config{AuthKeyFile: currentPath, AuthKeyPreviousFile: previousPath}); err == nil {
+		t.Fatal("insecure authKeyFile permissions accepted")
+	}
+	if err := os.Chmod(currentPath, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(previousPath, 0640); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := newTunnelServer(context.Background(), nil, &Config{AuthKeyFile: currentPath, AuthKeyPreviousFile: previousPath}); err == nil {
+		t.Fatal("insecure authKeyPreviousFile permissions accepted")
+	}
+}

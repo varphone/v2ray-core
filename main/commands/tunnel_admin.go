@@ -133,9 +133,12 @@ func printAdminResult(jsonOutput bool, action string, result *tunnel.AdminResult
 	if result == nil {
 		return
 	}
+	if result.AuditError != "" {
+		base.SetExitStatus(1)
+	}
 	if jsonOutput {
 		tunnelJSONPrint(map[string]interface{}{
-			"ok": true, "action": result.Action, "file": result.File,
+			"ok": result.AuditError == "", "action": result.Action, "file": result.File,
 			"pairId": result.PairID, "nodeId": result.NodeID, "services": result.Services,
 			"changed": result.Changed, "dryRun": result.DryRun, "backup": result.Backup,
 			"auditError": result.AuditError,
