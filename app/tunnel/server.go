@@ -360,7 +360,8 @@ func (s *tunnelServer) writeStatus() {
 	}
 	revoked := len(s.revoked)
 	aclEntries := len(s.acl)
-	recentErrors := append([]TunnelError(nil), s.recentErrors...)
+	recentErrors := make([]TunnelError, len(s.recentErrors))
+	copy(recentErrors, s.recentErrors)
 	s.access.Unlock()
 
 	status := map[string]interface{}{

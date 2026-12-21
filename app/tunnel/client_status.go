@@ -29,7 +29,7 @@ type ClientPairStatus struct {
 	Reconnects       uint64          `json:"reconnects"`
 	LastError        string          `json:"lastError"`
 	LastErrorAt      string          `json:"lastErrorAt,omitempty"`
-	RecentErrors     []TunnelError   `json:"recentErrors,omitempty"`
+	RecentErrors     []TunnelError   `json:"recentErrors"`
 	Expose           []ClientService `json:"expose"`
 }
 
@@ -113,12 +113,14 @@ func (c *tunnelClient) recordReconnect() {
 
 func (c *tunnelClient) snapshotStatus() ClientPairStatus {
 	c.statusMu.Lock()
+	recentErrors := make([]TunnelError, len(c.recentErrors))
+	copy(recentErrors, c.recentErrors)
 	status := ClientPairStatus{
 		ReverseConnected: c.reverseConnected,
 		ForwardConnected: c.forwardConnected,
 		Reconnects:       c.reconnects,
 		LastError:        c.lastError,
-		RecentErrors:     append([]TunnelError(nil), c.recentErrors...),
+		RecentErrors:     recentErrors,
 	}
 	lastErrorAt := c.lastErrorAt
 	c.statusMu.Unlock()
