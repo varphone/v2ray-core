@@ -28,6 +28,11 @@ permissions:
   contents: write
   packages: write
 
+# A prerelease may emit both published and prereleased events. Keep one run.
+concurrency:
+  group: release-${{ github.event.release.tag_name || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     # Run on push/PR and on prereleased; skip on released to avoid overwriting prerelease zips.
