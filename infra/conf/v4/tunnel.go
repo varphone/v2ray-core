@@ -99,9 +99,10 @@ func (c *TunnelConfig) Build() (proto.Message, error) {
 	}
 	for _, e := range c.Expose {
 		config.Expose = append(config.Expose, &tunnel.ExposeConfig{
-			Name:    e.Name,
-			Target:  e.Target,
-			Network: e.Network,
+			Name:        e.Name,
+			Target:      e.Target,
+			Network:     e.Network,
+			Description: e.Description,
 		})
 	}
 	for _, f := range c.Forwards {

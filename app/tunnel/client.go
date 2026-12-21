@@ -395,7 +395,7 @@ func (c *meteredConn) Read(p []byte) (int, error) {
 	n, err := c.Conn.Read(p)
 	if n > 0 {
 		c.firstByte.Do(func() { c.client.recordFirstByte(time.Since(c.start)) })
-		c.client.addTraffic(0, uint64(n))
+		c.client.addTraffic(uint64(n), 0)
 	}
 	return n, err
 }
@@ -403,7 +403,7 @@ func (c *meteredConn) Read(p []byte) (int, error) {
 func (c *meteredConn) Write(p []byte) (int, error) {
 	n, err := c.Conn.Write(p)
 	if n > 0 {
-		c.client.addTraffic(uint64(n), 0)
+		c.client.addTraffic(0, uint64(n))
 	}
 	return n, err
 }

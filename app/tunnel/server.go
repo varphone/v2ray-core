@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -72,11 +73,12 @@ type tunnelServer struct {
 	acl             map[string]map[string]bool
 	recentErrors    []TunnelError
 
-	authSuccess     atomic.Uint64
-	authFailures    atomic.Uint64
-	limitRejections atomic.Uint64
-	aclRejections   atomic.Uint64
-	startedAt       time.Time
+	authSuccess      atomic.Uint64
+	authFailures     atomic.Uint64
+	limitRejections  atomic.Uint64
+	aclRejections    atomic.Uint64
+	lastAuthErrorLog atomic.Int64
+	startedAt        time.Time
 
 	stop        chan struct{}
 	closeOnce   sync.Once
@@ -88,6 +90,9 @@ func revocationKey(pairID, nodeID string) string {
 }
 
 func ensureSecretFileMode(path string) error {
+	if runtime.GOOS == "windows" {
+		return nil
+	}
 	info, err := os.Stat(path)
 	if err != nil {
 		return newError("failed to stat tunnel secret file").Base(err)
@@ -193,6 +198,19 @@ func newTunnelServer(ctx context.Context, om outbound.Manager, config *Config) (
 		stop:                        make(chan struct{}),
 		cleanupDone:                 make(chan struct{}),
 	}, nil
+}
+
+func (s *tunnelServer) allowAuthErrorLog() bool {
+	now := time.Now().Unix()
+	for {
+		last := s.lastAuthErrorLog.Load()
+		if now-last < 1 {
+			return false
+		}
+		if s.lastAuthErrorLog.CompareAndSwap(last, now) {
+			return true
+		}
+	}
 }
 
 func (s *tunnelServer) verifyToken(token string, now time.Time) (*TokenPayload, error) {
@@ -528,10 +546,15 @@ func (s *tunnelServer) writeStatus() {
 		_ = os.MkdirAll(dir, 0755)
 	}
 	tmp := s.statusFile + ".tmp"
-	if err := os.WriteFile(tmp, data, 0644); err != nil {
+	if err := os.WriteFile(tmp, data, 0600); err != nil {
 		return
 	}
-	_ = os.Rename(tmp, s.statusFile)
+	_ = os.Chmod(tmp, 0600)
+	if err := os.Rename(tmp, s.statusFile); err != nil {
+		_ = os.Remove(tmp)
+		return
+	}
+	_ = os.Chmod(s.statusFile, 0600)
 }
 
 func (s *tunnelServer) Dispatch(ctx context.Context, link *transport.Link) {
@@ -539,20 +562,20 @@ func (s *tunnelServer) Dispatch(ctx context.Context, link *transport.Link) {
 	channel, token, err := readHandshake(reader)
 	if err != nil {
 		s.authFailures.Add(1)
-		s.recordServerError("", "", "", "handshake_failed", err.Error())
-		newError("tunnel handshake failed").Base(err).AtWarning().WriteToLog(session.ExportIDToError(ctx))
+		if s.allowAuthErrorLog() {
+			s.recordServerError("", "", "", "handshake_failed", err.Error())
+			newError("tunnel handshake failed").Base(err).AtWarning().WriteToLog(session.ExportIDToError(ctx))
+		}
 		closeLink(link)
 		return
 	}
 	payload, err := s.verifyToken(token, time.Now())
 	if err != nil {
 		s.authFailures.Add(1)
-		pairID, nodeID := "", ""
-		if inspected, inspectErr := InspectToken(token); inspectErr == nil {
-			pairID, nodeID = inspected.PairID, inspected.NodeID
+		if s.allowAuthErrorLog() {
+			s.recordServerError("", "", "", "token_rejected", err.Error())
+			newError("tunnel token rejected").Base(err).AtWarning().WriteToLog(session.ExportIDToError(ctx))
 		}
-		s.recordServerError(pairID, nodeID, "", "token_rejected", err.Error())
-		newError("tunnel token rejected").Base(err).AtWarning().WriteToLog(session.ExportIDToError(ctx))
 		closeLink(link)
 		return
 	}
@@ -666,6 +689,7 @@ func (s *tunnelServer) registerForward(ctx context.Context, payload *TokenPayloa
 	if len(activeChannels) >= s.maxForwardChannels {
 		s.access.Unlock()
 		s.limitRejections.Add(1)
+		s.recordServerError(payload.PairID, payload.NodeID, "", "forward_channel_limit", "forward channel rejected at channel limit")
 		closeLink(link)
 		return
 	}
@@ -710,6 +734,7 @@ func (s *tunnelServer) registerForward(ctx context.Context, payload *TokenPayloa
 	if len(activeChannels) >= s.maxForwardChannels {
 		s.access.Unlock()
 		s.limitRejections.Add(1)
+		s.recordServerError(payload.PairID, payload.NodeID, "", "forward_channel_limit", "forward channel rejected at channel limit")
 		_ = worker.Close()
 		return
 	}

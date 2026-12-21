@@ -116,16 +116,28 @@ func writeAdminLines(path string, lines []string, oldData []byte, existed bool) 
 	if len(lines) > 0 {
 		data = append(data, '\n')
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0600); err != nil {
-		return "", newError("failed to write " + path).Base(err)
+	tmpFile, err := os.CreateTemp(dir, "."+filepath.Base(path)+".tmp-*")
+	if err != nil {
+		return "", newError("failed to create temporary admin file").Base(err)
 	}
-	if err := os.Chmod(tmp, 0600); err != nil {
-		_ = os.Remove(tmp)
+	tmp := tmpFile.Name()
+	cleanup := func() { _ = os.Remove(tmp) }
+	if err := tmpFile.Chmod(0600); err != nil {
+		_ = tmpFile.Close()
+		cleanup()
 		return "", newError("failed to set permissions on " + path).Base(err)
 	}
+	if _, err := tmpFile.Write(data); err != nil {
+		_ = tmpFile.Close()
+		cleanup()
+		return "", newError("failed to write " + path).Base(err)
+	}
+	if err := tmpFile.Close(); err != nil {
+		cleanup()
+		return "", newError("failed to close temporary admin file").Base(err)
+	}
 	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
+		cleanup()
 		return "", newError("failed to replace " + path).Base(err)
 	}
 	return backup, nil
@@ -199,6 +211,11 @@ func RevokeFile(path, pairID, nodeID string, dryRun bool) (*AdminResult, error) 
 	if !ValidateName(pairID) || !ValidateName(nodeID) {
 		return nil, newError("invalid pair or node id")
 	}
+	unlock, err := lockAdminFile(path)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 	lines, oldData, existed, err := readAdminLines(path)
 	if err != nil {
 		return nil, err
@@ -226,6 +243,11 @@ func UnrevokeFile(path, pairID, nodeID string, dryRun bool) (*AdminResult, error
 	if !ValidateName(pairID) || !ValidateName(nodeID) {
 		return nil, newError("invalid pair or node id")
 	}
+	unlock, err := lockAdminFile(path)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 	lines, oldData, existed, err := readAdminLines(path)
 	if err != nil {
 		return nil, err
@@ -260,6 +282,11 @@ func SetACLFile(path, pairID, nodeID string, services []string, dryRun bool) (*A
 	if err != nil {
 		return nil, err
 	}
+	unlock, err := lockAdminFile(path)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 	lines, oldData, existed, err := readAdminLines(path)
 	if err != nil {
 		return nil, err
@@ -309,6 +336,11 @@ func RemoveACLFile(path, pairID, nodeID string, dryRun bool) (*AdminResult, erro
 	if !ValidateName(pairID) || !ValidateName(nodeID) {
 		return nil, newError("invalid pair or node id")
 	}
+	unlock, err := lockAdminFile(path)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 	lines, oldData, existed, err := readAdminLines(path)
 	if err != nil {
 		return nil, err

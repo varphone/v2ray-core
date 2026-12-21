@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	core "github.com/v2fly/v2ray-core/v5"
 	"github.com/v2fly/v2ray-core/v5/main/commands/base"
 )
 
@@ -73,6 +74,9 @@ func executeTunnelMCP(cmd *base.Command, args []string) {
 	tunnelMCPRemote.sshHost = *sshHost
 	tunnelMCPRemote.sudo = *sudo
 	tunnelMCPRemote.remoteBinary = *remoteBinary
+	if *sshHost != "" && strings.HasPrefix(*sshHost, "-") {
+		base.Fatalf("invalid -ssh host")
+	}
 	tunnelMCPRemote.readOnly = *readOnly || !*allowMutations
 	tunnelMCPRemote.sshStrictHostKey = *sshStrictHostKey
 	decoder := json.NewDecoder(os.Stdin)
@@ -112,7 +116,7 @@ func tunnelMCPHandle(request tunnelMCPRequest) tunnelMCPResponse {
 				"tools":     map[string]interface{}{"listChanged": false},
 				"resources": map[string]interface{}{"listChanged": false, "subscribe": false},
 			},
-			"serverInfo": map[string]interface{}{"name": "v2ray-tunnel", "version": "5.59.0"},
+			"serverInfo": map[string]interface{}{"name": "v2ray-tunnel", "version": core.Version()},
 		}
 	case "notifications/initialized", "initialized":
 		response.Result = map[string]interface{}{}
@@ -197,6 +201,23 @@ func tunnelMCPCallConfig(arguments map[string]interface{}) map[string]interface{
 	}
 	outText, isError := tunnelMCPRunCLIEnv(args, env)
 	return tunnelMCPTextResult(outText, isError)
+}
+
+func tunnelMCPReadOnlyPathAllowed(tool, key, value string) bool {
+	switch tool {
+	case "tunnel_status":
+		return key == "file" && (value == "/var/lib/v2ray/tunnel-status.json" || value == "/run/v2ray/tunnel-status.json")
+	case "tunnel_metrics":
+		return key == "file" && value == "/var/log/v2ray/tunnel-metrics.jsonl"
+	case "tunnel_admin_list":
+		if key == "revokedFile" {
+			return value == "/etc/v2ray/tunnel-revoked"
+		}
+		if key == "aclFile" {
+			return value == "/etc/v2ray/tunnel-acl"
+		}
+	}
+	return true
 }
 
 func tunnelMCPMutatingTool(name string) bool {
@@ -342,8 +363,16 @@ func tunnelMCPTextResult(text string, isError bool) map[string]interface{} {
 }
 
 func tunnelMCPCall(name string, arguments map[string]interface{}) map[string]interface{} {
-	if tunnelMCPRemote.readOnly && tunnelMCPMutatingTool(name) {
-		return tunnelMCPTextResult("tool is disabled in read-only mode: "+name, true)
+	if tunnelMCPRemote.readOnly {
+		if tunnelMCPMutatingTool(name) {
+			return tunnelMCPTextResult("tool is disabled in read-only mode: "+name, true)
+		}
+		for _, key := range []string{"file", "revokedFile", "aclFile"} {
+			value := tunnelMCPArgString(arguments, key)
+			if value != "" && !tunnelMCPReadOnlyPathAllowed(name, key, value) {
+				return tunnelMCPTextResult("file path is not allowed in read-only mode for "+name+": "+value, true)
+			}
+		}
 	}
 	if name == "tunnel_config" {
 		return tunnelMCPCallConfig(arguments)

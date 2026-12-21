@@ -225,10 +225,15 @@ func buildPairEntry(device DeviceSpec, opts ConfigGenerationOptions, seenTokens 
 	}
 
 	expose := make([]map[string]interface{}, 0, len(device.Expose))
+	seenExpose := make(map[string]bool)
 	for _, e := range device.Expose {
 		if !ValidateServiceName(e.Name) {
 			return nil, "", newError("invalid expose name: ", e.Name)
 		}
+		if seenExpose[e.Name] {
+			return nil, "", newError("duplicate expose name: ", e.Name)
+		}
+		seenExpose[e.Name] = true
 		if _, _, err := net.SplitHostPort(e.Target); err != nil {
 			return nil, "", newError("invalid expose target: ", e.Target).Base(err)
 		}
@@ -253,8 +258,12 @@ func buildPairEntry(device DeviceSpec, opts ConfigGenerationOptions, seenTokens 
 		if f.Peer != "" && !ValidateName(f.Peer) {
 			return nil, "", newError("invalid forward peer: ", f.Peer)
 		}
-		if _, _, err := net.SplitHostPort(f.Listen); err != nil {
+		_, listenPort, err := net.SplitHostPort(f.Listen)
+		if err != nil {
 			return nil, "", newError("invalid forward listen: ", f.Listen).Base(err)
+		}
+		if listenPort == "" || listenPort == "0" {
+			return nil, "", newError("forward listen port must not be zero: ", f.Listen)
 		}
 		if seenListen[f.Listen] {
 			return nil, "", newError("duplicate forward listen: ", f.Listen)

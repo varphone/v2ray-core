@@ -23,6 +23,10 @@ on:
       - "go.sum"
       - ".github/workflows/release.yml"
 
+permissions:
+  contents: write
+  packages: write
+
 jobs:
   build:
     # Run on push/PR and on prereleased; skip on released to avoid overwriting prerelease zips.

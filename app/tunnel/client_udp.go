@@ -15,6 +15,7 @@ import (
 )
 
 const udpSessionIdle = 60 * time.Second
+const maxUDPSessionsPerForward = 256
 
 type udpForwardSession struct {
 	client    *tunnelClient
@@ -56,6 +57,10 @@ func (c *tunnelClient) udpAcceptLoop(conn *stdnet.UDPConn, entry forwardEntry) {
 		mu.Lock()
 		session := sessions[key]
 		if session == nil {
+			if len(sessions) >= maxUDPSessionsPerForward {
+				mu.Unlock()
+				continue
+			}
 			session = &udpForwardSession{
 				client:  c,
 				conn:    conn,

@@ -30,6 +30,8 @@ type alertPayload struct {
 	Host    string `json:"host,omitempty"`
 }
 
+const maxAlertStateKeys = 1024
+
 type alertManager struct {
 	webhook     string
 	secret      string
@@ -74,10 +76,24 @@ func newAlertManager(webhook string, minIntervalSeconds uint32, secret, silenceF
 		headers:     headers,
 		threshold:   int(threshold),
 		minInterval: time.Duration(minIntervalSeconds) * time.Second,
-		client:      &http.Client{Timeout: 5 * time.Second},
-		last:        make(map[string]time.Time),
-		active:      make(map[string]bool),
-		counts:      make(map[string]int),
+		client: &http.Client{
+			Timeout: 5 * time.Second,
+			CheckRedirect: func(request *http.Request, via []*http.Request) error {
+				if len(via) >= 5 {
+					return newError("too many tunnel alert webhook redirects")
+				}
+				if !allowInsecureHTTP && request.URL.Scheme != "https" {
+					return newError("refusing tunnel alert webhook redirect to non-HTTPS URL")
+				}
+				if len(via) > 0 && request.URL.Host != via[0].URL.Host {
+					return newError("refusing cross-host tunnel alert webhook redirect")
+				}
+				return nil
+			},
+		},
+		last:   make(map[string]time.Time),
+		active: make(map[string]bool),
+		counts: make(map[string]int),
 	}, nil
 }
 
@@ -93,6 +109,10 @@ func (a *alertManager) Notify(role, code, pairID, nodeID, service, message strin
 	a.mu.Lock()
 	if a.counts == nil {
 		a.counts = make(map[string]int)
+	}
+	if _, exists := a.counts[key]; !exists && len(a.counts) >= maxAlertStateKeys {
+		a.mu.Unlock()
+		return
 	}
 	a.counts[key]++
 	threshold := a.threshold
@@ -194,27 +214,39 @@ func (a *alertManager) send(role, code, pairID, nodeID, service, action, message
 	webhook := a.webhook
 	client := a.client
 	go func() {
-		request, err := http.NewRequest(http.MethodPost, webhook, bytes.NewReader(body))
-		if err != nil {
-			return
-		}
-		for name, value := range a.headers {
-			request.Header.Set(name, value)
-		}
-		request.Header.Set("Content-Type", "application/json")
-		request.Header.Set("User-Agent", "v2ray-tunnel-alert")
-		if signature != "" {
-			request.Header.Set("X-V2Ray-Signature", signature)
-		}
-		response, err := client.Do(request)
-		if err != nil {
-			newError("tunnel alert webhook delivery failed").AtWarning().WriteToLog()
-			return
-		}
-		_, _ = io.Copy(io.Discard, response.Body)
-		_ = response.Body.Close()
-		if response.StatusCode >= 300 {
-			newError("tunnel alert webhook returned HTTP " + strconv.Itoa(response.StatusCode)).AtWarning().WriteToLog()
+		for attempt := 0; attempt < 3; attempt++ {
+			if attempt > 0 {
+				time.Sleep(time.Duration(attempt) * 500 * time.Millisecond)
+			}
+			request, err := http.NewRequest(http.MethodPost, webhook, bytes.NewReader(body))
+			if err != nil {
+				return
+			}
+			for name, value := range a.headers {
+				request.Header.Set(name, value)
+			}
+			request.Header.Set("Content-Type", "application/json")
+			request.Header.Set("User-Agent", "v2ray-tunnel-alert")
+			if signature != "" {
+				request.Header.Set("X-V2Ray-Signature", signature)
+			}
+			response, err := client.Do(request)
+			if err != nil {
+				if attempt == 2 {
+					newError("tunnel alert webhook delivery failed").AtWarning().WriteToLog()
+					return
+				}
+				continue
+			}
+			_, _ = io.Copy(io.Discard, response.Body)
+			_ = response.Body.Close()
+			if response.StatusCode < 300 {
+				return
+			}
+			if response.StatusCode < 500 || attempt == 2 {
+				newError("tunnel alert webhook returned HTTP " + strconv.Itoa(response.StatusCode)).AtWarning().WriteToLog()
+				return
+			}
 		}
 	}()
 }

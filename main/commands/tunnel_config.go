@@ -96,6 +96,14 @@ func executeTunnelConfig(cmd *base.Command, args []string) {
 			base.Fatalf("%s", err)
 		}
 	}
+	if *eventLogRetentionDays < 0 || *metricsHistoryRetentionDays < 0 {
+		fail("retention days must not be negative")
+		return
+	}
+	if *alertMinIntervalSeconds < 0 || *alertThreshold < 0 {
+		fail("alert interval and threshold must not be negative")
+		return
+	}
 
 	authKey := *authKeyFlag
 	if authKey == "" {
