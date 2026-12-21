@@ -47,6 +47,8 @@ type TunnelConfig struct {
 	MetricsHistoryFile          string                `json:"metricsHistoryFile"`
 	EventLogRetentionDays       uint32                `json:"eventLogRetentionDays"`
 	MetricsHistoryRetentionDays uint32                `json:"metricsHistoryRetentionDays"`
+	AlertWebhook                string                `json:"alertWebhook"`
+	AlertMinIntervalSeconds     uint32                `json:"alertMinIntervalSeconds"`
 }
 
 func (c *TunnelConfig) Build() (proto.Message, error) {
@@ -66,6 +68,8 @@ func (c *TunnelConfig) Build() (proto.Message, error) {
 		MetricsHistoryFile:          c.MetricsHistoryFile,
 		EventLogRetentionDays:       c.EventLogRetentionDays,
 		MetricsHistoryRetentionDays: c.MetricsHistoryRetentionDays,
+		AlertWebhook:                c.AlertWebhook,
+		AlertMinIntervalSeconds:     c.AlertMinIntervalSeconds,
 	}
 	for _, p := range c.Pairs {
 		pairConfig := &tunnel.PairConfig{Pair: p.Pair, Outbound: p.Outbound}

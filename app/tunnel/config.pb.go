@@ -254,6 +254,8 @@ type Config struct {
 	MetricsHistoryFile          string                 `protobuf:"bytes,16,opt,name=metrics_history_file,json=metricsHistoryFile,proto3" json:"metrics_history_file,omitempty"`
 	EventLogRetentionDays       uint32                 `protobuf:"varint,17,opt,name=event_log_retention_days,json=eventLogRetentionDays,proto3" json:"event_log_retention_days,omitempty"`
 	MetricsHistoryRetentionDays uint32                 `protobuf:"varint,18,opt,name=metrics_history_retention_days,json=metricsHistoryRetentionDays,proto3" json:"metrics_history_retention_days,omitempty"`
+	AlertWebhook                string                 `protobuf:"bytes,19,opt,name=alert_webhook,json=alertWebhook,proto3" json:"alert_webhook,omitempty"`
+	AlertMinIntervalSeconds     uint32                 `protobuf:"varint,20,opt,name=alert_min_interval_seconds,json=alertMinIntervalSeconds,proto3" json:"alert_min_interval_seconds,omitempty"`
 	unknownFields               protoimpl.UnknownFields
 	sizeCache                   protoimpl.SizeCache
 }
@@ -414,6 +416,20 @@ func (x *Config) GetMetricsHistoryRetentionDays() uint32 {
 	return 0
 }
 
+func (x *Config) GetAlertWebhook() string {
+	if x != nil {
+		return x.AlertWebhook
+	}
+	return ""
+}
+
+func (x *Config) GetAlertMinIntervalSeconds() uint32 {
+	if x != nil {
+		return x.AlertMinIntervalSeconds
+	}
+	return 0
+}
+
 var File_app_tunnel_config_proto protoreflect.FileDescriptor
 
 const file_app_tunnel_config_proto_rawDesc = "" +
@@ -435,7 +451,7 @@ const file_app_tunnel_config_proto_rawDesc = "" +
 	"\x04pair\x18\x01 \x01(\tR\x04pair\x12\x1a\n" +
 	"\boutbound\x18\x02 \x01(\tR\boutbound\x12;\n" +
 	"\x06expose\x18\x03 \x03(\v2#.v2ray.core.app.tunnel.ExposeConfigR\x06expose\x12@\n" +
-	"\bforwards\x18\x04 \x03(\v2$.v2ray.core.app.tunnel.ForwardConfigR\bforwards\"\xae\x06\n" +
+	"\bforwards\x18\x04 \x03(\v2$.v2ray.core.app.tunnel.ForwardConfigR\bforwards\"\x90\a\n" +
 	"\x06Config\x12\x12\n" +
 	"\x04role\x18\x01 \x01(\tR\x04role\x12\x12\n" +
 	"\x04pair\x18\x02 \x01(\tR\x04pair\x12\x1a\n" +
@@ -456,7 +472,9 @@ const file_app_tunnel_config_proto_rawDesc = "" +
 	"\x0eevent_log_file\x18\x0f \x01(\tR\feventLogFile\x120\n" +
 	"\x14metrics_history_file\x18\x10 \x01(\tR\x12metricsHistoryFile\x127\n" +
 	"\x18event_log_retention_days\x18\x11 \x01(\rR\x15eventLogRetentionDays\x12C\n" +
-	"\x1emetrics_history_retention_days\x18\x12 \x01(\rR\x1bmetricsHistoryRetentionDays:\x15\x82\xb5\x18\x11\n" +
+	"\x1emetrics_history_retention_days\x18\x12 \x01(\rR\x1bmetricsHistoryRetentionDays\x12#\n" +
+	"\ralert_webhook\x18\x13 \x01(\tR\falertWebhook\x12;\n" +
+	"\x1aalert_min_interval_seconds\x18\x14 \x01(\rR\x17alertMinIntervalSeconds:\x15\x82\xb5\x18\x11\n" +
 	"\aservice\x12\x06tunnelB`\n" +
 	"\x19com.v2ray.core.app.tunnelP\x01Z)github.com/v2fly/v2ray-core/v5/app/tunnel\xaa\x02\x15V2Ray.Core.App.Tunnelb\x06proto3"
 

@@ -57,6 +57,7 @@ type tunnelServer struct {
 	metricsHistoryFile          string
 	eventLogRetentionDays       uint32
 	metricsHistoryRetentionDays uint32
+	alerts                      *alertManager
 	historyMu                   sync.Mutex
 	lastHistory                 time.Time
 	lastPrune                   time.Time
@@ -102,6 +103,10 @@ func newTunnelServer(ctx context.Context, om outbound.Manager, config *Config) (
 	if maxStreams == 0 {
 		maxStreams = 64
 	}
+	alerts, err := newAlertManager(config.AlertWebhook, config.AlertMinIntervalSeconds)
+	if err != nil {
+		return nil, err
+	}
 	maxForwardChannels := int(config.MaxForwardChannelsPerNode)
 	if maxForwardChannels <= 0 {
 		maxForwardChannels = 1
@@ -121,6 +126,7 @@ func newTunnelServer(ctx context.Context, om outbound.Manager, config *Config) (
 		metricsHistoryFile:          config.MetricsHistoryFile,
 		eventLogRetentionDays:       config.EventLogRetentionDays,
 		metricsHistoryRetentionDays: config.MetricsHistoryRetentionDays,
+		alerts:                      alerts,
 		pairs:                       make(map[string]map[string]*serverNode),
 		forwardChannels:             make(map[string]map[string][]*forwardChannel),
 		forwardStreams:              make(map[string]map[string]*atomic.Int32),
@@ -353,6 +359,7 @@ func (s *tunnelServer) recordServerError(pairID, nodeID, service, code, message 
 	writeTunnelEvent(s.eventLogFile, "warn", code, map[string]interface{}{
 		"role": "server", "pairId": pairID, "nodeId": nodeID, "service": service, "code": code, "message": message,
 	})
+	s.alerts.Notify("server", code, pairID, nodeID, service, message)
 }
 
 func (s *tunnelServer) writeStatus() {

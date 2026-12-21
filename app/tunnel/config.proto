@@ -53,4 +53,6 @@ message Config {
   string metrics_history_file = 16;
   uint32 event_log_retention_days = 17;
   uint32 metrics_history_retention_days = 18;
+  string alert_webhook = 19;
+  uint32 alert_min_interval_seconds = 20;
 }

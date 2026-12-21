@@ -54,6 +54,7 @@ type tunnelClient struct {
 	lastError        string
 	lastErrorAt      time.Time
 	recentErrors     []TunnelError
+	alerts           *alertManager
 	activeStreams    int64
 	totalStreams     uint64
 	bytesUp          uint64
@@ -76,11 +77,16 @@ func newTunnelClient(ctx context.Context, om outbound.Manager, config *Config) (
 		return nil, newError("tunnel client must configure expose or forwards")
 	}
 
+	alerts, err := newAlertManager(config.AlertWebhook, config.AlertMinIntervalSeconds)
+	if err != nil {
+		return nil, err
+	}
 	client := &tunnelClient{
 		ctx:    ctx,
 		om:     om,
 		cfg:    config,
 		expose: make(map[string]exposeEntry),
+		alerts: alerts,
 	}
 	for _, entry := range config.Expose {
 		if !ValidateServiceName(entry.Name) {

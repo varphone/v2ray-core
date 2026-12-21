@@ -16,7 +16,7 @@ import (
 
 var CmdTunnelConfig = &base.Command{
 	CustomFlags: true,
-	UsageLine:   "{{.Exec}} tunnel-config [-spec file] [-out dir] [-auth-key key] [-tunnel-uuid uuid] [-server host] [-port 443] [-path /tunnel] [-ttl 8760h] [-status-file file] [-event-log-file file] [-metrics-history-file file] [-event-log-retention-days n] [-metrics-history-retention-days n] [-force] [-dry-run] [-reconcile] [-json]",
+	UsageLine:   "{{.Exec}} tunnel-config [-spec file] [-out dir] [-auth-key key] [-tunnel-uuid uuid] [-server host] [-port 443] [-path /tunnel] [-ttl 8760h] [-status-file file] [-event-log-file file] [-metrics-history-file file] [-event-log-retention-days n] [-metrics-history-retention-days n] [-alert-webhook url] [-alert-min-interval-seconds n] [-force] [-dry-run] [-reconcile] [-json]",
 	Short:       "generate batch tunnel client configurations",
 	Long: `Generate one ready-to-use client configuration per device from a JSON spec.
 
@@ -56,6 +56,8 @@ func executeTunnelConfig(cmd *base.Command, args []string) {
 	metricsHistoryFile := cmd.Flag.String("metrics-history-file", "/var/log/v2ray/tunnel-metrics.jsonl", "")
 	eventLogRetentionDays := cmd.Flag.Int("event-log-retention-days", 7, "")
 	metricsHistoryRetentionDays := cmd.Flag.Int("metrics-history-retention-days", 30, "")
+	alertWebhook := cmd.Flag.String("alert-webhook", "", "")
+	alertMinIntervalSeconds := cmd.Flag.Int("alert-min-interval-seconds", 60, "")
 	force := cmd.Flag.Bool("force", false, "")
 	dryRun := cmd.Flag.Bool("dry-run", false, "")
 	reconcile := cmd.Flag.Bool("reconcile", false, "")
@@ -139,6 +141,8 @@ func executeTunnelConfig(cmd *base.Command, args []string) {
 		MetricsHistoryFile:          *metricsHistoryFile,
 		EventLogRetentionDays:       uint32(*eventLogRetentionDays),
 		MetricsHistoryRetentionDays: uint32(*metricsHistoryRetentionDays),
+		AlertWebhook:                *alertWebhook,
+		AlertMinIntervalSeconds:     uint32(*alertMinIntervalSeconds),
 		ExistingTokens:              existingTokens,
 		ExistingFiles:               existingFiles,
 	})

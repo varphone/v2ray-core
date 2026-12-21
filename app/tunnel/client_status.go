@@ -110,6 +110,7 @@ func (c *tunnelClient) recordClientError(channel string, err error) {
 	writeTunnelEvent(c.cfg.EventLogFile, "warn", "client_error", map[string]interface{}{
 		"role": "client", "pairId": pairID, "nodeId": nodeID, "code": "client_error", "message": message,
 	})
+	c.alerts.Notify("client", "client_error_"+channel, pairID, nodeID, "", message)
 }
 
 func (c *tunnelClient) beginStream() {

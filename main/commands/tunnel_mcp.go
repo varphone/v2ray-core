@@ -155,6 +155,7 @@ func tunnelMCPCallConfig(arguments map[string]interface{}) map[string]interface{
 	for flag, key := range map[string]string{
 		"server": "server", "port": "port", "path": "path", "ttl": "ttl",
 		"status-file": "statusFile", "event-log-file": "eventLogFile", "metrics-history-file": "metricsHistoryFile",
+		"alert-webhook": "alertWebhook", "alert-min-interval-seconds": "alertMinIntervalSeconds",
 	} {
 		args = tunnelMCPAppendFlag(args, flag, tunnelMCPArgString(arguments, key))
 	}

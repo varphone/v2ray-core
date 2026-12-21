@@ -53,6 +53,8 @@ type ConfigGenerationOptions struct {
 	MetricsHistoryFile          string
 	EventLogRetentionDays       uint32
 	MetricsHistoryRetentionDays uint32
+	AlertWebhook                string
+	AlertMinIntervalSeconds     uint32
 	ExistingTokens              map[string]string
 	ExistingFiles               map[string][]byte
 }
@@ -464,6 +466,12 @@ func GenerateConfigsDetailed(spec *ConfigSpec, opts ConfigGenerationOptions) (*G
 		if opts.MetricsHistoryRetentionDays > 0 {
 			tunnelConfig["metricsHistoryRetentionDays"] = opts.MetricsHistoryRetentionDays
 		}
+		if opts.AlertWebhook != "" {
+			tunnelConfig["alertWebhook"] = opts.AlertWebhook
+			if opts.AlertMinIntervalSeconds > 0 {
+				tunnelConfig["alertMinIntervalSeconds"] = opts.AlertMinIntervalSeconds
+			}
+		}
 		if err := writeConfig(name, name+".json", tunnelConfig, pairsInfo, listeners); err != nil {
 			return nil, err
 		}
@@ -493,6 +501,12 @@ func GenerateConfigsDetailed(spec *ConfigSpec, opts ConfigGenerationOptions) (*G
 		}
 		if opts.MetricsHistoryRetentionDays > 0 {
 			tunnelConfig["metricsHistoryRetentionDays"] = opts.MetricsHistoryRetentionDays
+		}
+		if opts.AlertWebhook != "" {
+			tunnelConfig["alertWebhook"] = opts.AlertWebhook
+			if opts.AlertMinIntervalSeconds > 0 {
+				tunnelConfig["alertMinIntervalSeconds"] = opts.AlertMinIntervalSeconds
+			}
 		}
 		pairsInfo := []GeneratedPairInfo{{
 			PairID: device.PairID, NodeID: device.NodeID, ExpiresAt: formatTokenExpiry(entry.expiresAt), TokenReused: entry.tokenReused,
