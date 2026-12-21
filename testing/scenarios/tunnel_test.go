@@ -406,3 +406,127 @@ func TestTunnelUDPForward(t *testing.T) {
 		time.Sleep(200 * time.Millisecond)
 	}
 }
+
+func newTunnelScenarioServerConfig(tunnelID string, relayPort, tunnelPort net.Port, authKey string) *core.Config {
+	_ = relayPort
+	return &core.Config{
+		App: []*anypb.Any{
+			serial.ToTypedMessage(&tunnel.Config{
+				Role:              "server",
+				AuthKey:           authKey,
+				MaxPairs:          10,
+				MaxNodesPerPair:   4,
+				MaxStreamsPerNode: 32,
+			}),
+			serial.ToTypedMessage(&router.Config{
+				Rule: []*router.RoutingRule{{
+					InboundTag: []string{"tunnel-in"},
+					TargetTag:  &router.RoutingRule_Tag{Tag: "tunnel"},
+				}},
+			}),
+		},
+		Inbound: []*core.InboundHandlerConfig{{
+			Tag: "tunnel-in",
+			ReceiverSettings: serial.ToTypedMessage(&proxyman.ReceiverConfig{
+				PortRange: net.SinglePortRange(tunnelPort),
+				Listen:    net.NewIPOrDomain(net.LocalHostIP),
+			}),
+			ProxySettings: serial.ToTypedMessage(&inbound.Config{
+				User: []*protocol.User{{
+					Account: serial.ToTypedMessage(&vmess.Account{
+						Id:               tunnelID,
+						AlterId:          0,
+						SecuritySettings: &protocol.SecurityConfig{Type: protocol.SecurityType_AES128_GCM},
+					}),
+				}},
+			}),
+		}},
+		Outbound: []*core.OutboundHandlerConfig{{
+			ProxySettings: serial.ToTypedMessage(&blackhole.Config{}),
+		}},
+	}
+}
+
+func newTunnelScenarioOutbound(tunnelID string, tunnelPort net.Port) *core.OutboundHandlerConfig {
+	return &core.OutboundHandlerConfig{
+		Tag: "tunnel-out",
+		ProxySettings: serial.ToTypedMessage(&outbound.Config{
+			Receiver: []*protocol.ServerEndpoint{{
+				Address: net.NewIPOrDomain(net.LocalHostIP),
+				Port:    uint32(tunnelPort),
+				User: []*protocol.User{{
+					Account: serial.ToTypedMessage(&vmess.Account{
+						Id:               tunnelID,
+						AlterId:          0,
+						SecuritySettings: &protocol.SecurityConfig{Type: protocol.SecurityType_AES128_GCM},
+					}),
+				}},
+			}},
+		}),
+	}
+}
+
+func TestTunnelMultiplePairsInOneClientProcess(t *testing.T) {
+	tunnelID := protocol.NewID(uuid.New())
+	tunnelPort := tcp.PickPort()
+	key := bytes.Repeat([]byte{0x5c}, 32)
+	authKey := base64.RawURLEncoding.EncodeToString(key)
+	now := time.Now().Unix()
+	sign := func(pairID, nodeID string) string {
+		token, err := tunnel.SignToken(key, tunnel.TokenPayload{PairID: pairID, NodeID: nodeID, ExpiresAt: now + 3600})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return token
+	}
+	tokenM1 := sign("pair-one", "multi-1")
+	tokenB := sign("pair-one", "peer-b")
+	tokenM2 := sign("pair-two", "multi-2")
+	tokenC := sign("pair-two", "peer-c")
+
+	targetB, closeB := startTunnelTestServer(t, "B")
+	defer closeB()
+	targetC, closeC := startTunnelTestServer(t, "C")
+	defer closeC()
+	forwardB := tcp.PickPort()
+	forwardC := tcp.PickPort()
+
+	serverConfig := newTunnelScenarioServerConfig(tunnelID.String(), 0, tunnelPort, authKey)
+	multiClient := &core.Config{
+		App: []*anypb.Any{
+			serial.ToTypedMessage(&tunnel.Config{
+				Role:     "client",
+				Outbound: "tunnel-out",
+				Pairs: []*tunnel.PairConfig{
+					{Pair: tokenM1, Forwards: []*tunnel.ForwardConfig{{Name: "to-b", Service: "svc-b", Listen: "127.0.0.1:" + forwardB.String(), Network: "tcp"}}},
+					{Pair: tokenM2, Forwards: []*tunnel.ForwardConfig{{Name: "to-c", Service: "svc-c", Listen: "127.0.0.1:" + forwardC.String(), Network: "tcp"}}},
+				},
+			}),
+		},
+		Outbound: []*core.OutboundHandlerConfig{newTunnelScenarioOutbound(tunnelID.String(), tunnelPort)},
+	}
+	newPeer := func(token, service, target string) *core.Config {
+		return &core.Config{
+			App: []*anypb.Any{
+				serial.ToTypedMessage(&tunnel.Config{
+					Role:     "client",
+					Pair:     token,
+					Outbound: "tunnel-out",
+					Expose:   []*tunnel.ExposeConfig{{Name: service, Target: target, Network: "tcp"}},
+				}),
+			},
+			Outbound: []*core.OutboundHandlerConfig{newTunnelScenarioOutbound(tunnelID.String(), tunnelPort)},
+		}
+	}
+	clientB := newPeer(tokenB, "svc-b", targetB)
+	clientC := newPeer(tokenC, "svc-c", targetC)
+
+	servers, err := InitializeServerConfigs(serverConfig, multiClient, clientB, clientC)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer CloseAllServers(servers)
+
+	waitTunnelConnection(t, forwardB, "B")
+	waitTunnelConnection(t, forwardC, "C")
+}

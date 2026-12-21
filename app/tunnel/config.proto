@@ -22,6 +22,14 @@ message ForwardConfig {
   string network = 5;
 }
 
+
+message PairConfig {
+  string pair = 1;
+  string outbound = 2;
+  repeated ExposeConfig expose = 3;
+  repeated ForwardConfig forwards = 4;
+}
+
 message Config {
   option (v2ray.core.common.protoext.message_opt).type = "service";
   option (v2ray.core.common.protoext.message_opt).short_name = "tunnel";
@@ -39,4 +47,5 @@ message Config {
   string revocation_file = 11;
   string status_file = 12;
   string acl_file = 13;
+  repeated PairConfig pairs = 14;
 }

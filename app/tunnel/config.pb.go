@@ -158,6 +158,74 @@ func (x *ForwardConfig) GetNetwork() string {
 	return ""
 }
 
+type PairConfig struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Pair          string                 `protobuf:"bytes,1,opt,name=pair,proto3" json:"pair,omitempty"`
+	Outbound      string                 `protobuf:"bytes,2,opt,name=outbound,proto3" json:"outbound,omitempty"`
+	Expose        []*ExposeConfig        `protobuf:"bytes,3,rep,name=expose,proto3" json:"expose,omitempty"`
+	Forwards      []*ForwardConfig       `protobuf:"bytes,4,rep,name=forwards,proto3" json:"forwards,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PairConfig) Reset() {
+	*x = PairConfig{}
+	mi := &file_app_tunnel_config_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PairConfig) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PairConfig) ProtoMessage() {}
+
+func (x *PairConfig) ProtoReflect() protoreflect.Message {
+	mi := &file_app_tunnel_config_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PairConfig.ProtoReflect.Descriptor instead.
+func (*PairConfig) Descriptor() ([]byte, []int) {
+	return file_app_tunnel_config_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *PairConfig) GetPair() string {
+	if x != nil {
+		return x.Pair
+	}
+	return ""
+}
+
+func (x *PairConfig) GetOutbound() string {
+	if x != nil {
+		return x.Outbound
+	}
+	return ""
+}
+
+func (x *PairConfig) GetExpose() []*ExposeConfig {
+	if x != nil {
+		return x.Expose
+	}
+	return nil
+}
+
+func (x *PairConfig) GetForwards() []*ForwardConfig {
+	if x != nil {
+		return x.Forwards
+	}
+	return nil
+}
+
 type Config struct {
 	state                     protoimpl.MessageState `protogen:"open.v1"`
 	Role                      string                 `protobuf:"bytes,1,opt,name=role,proto3" json:"role,omitempty"`
@@ -173,13 +241,14 @@ type Config struct {
 	RevocationFile            string                 `protobuf:"bytes,11,opt,name=revocation_file,json=revocationFile,proto3" json:"revocation_file,omitempty"`
 	StatusFile                string                 `protobuf:"bytes,12,opt,name=status_file,json=statusFile,proto3" json:"status_file,omitempty"`
 	AclFile                   string                 `protobuf:"bytes,13,opt,name=acl_file,json=aclFile,proto3" json:"acl_file,omitempty"`
+	Pairs                     []*PairConfig          `protobuf:"bytes,14,rep,name=pairs,proto3" json:"pairs,omitempty"`
 	unknownFields             protoimpl.UnknownFields
 	sizeCache                 protoimpl.SizeCache
 }
 
 func (x *Config) Reset() {
 	*x = Config{}
-	mi := &file_app_tunnel_config_proto_msgTypes[2]
+	mi := &file_app_tunnel_config_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -191,7 +260,7 @@ func (x *Config) String() string {
 func (*Config) ProtoMessage() {}
 
 func (x *Config) ProtoReflect() protoreflect.Message {
-	mi := &file_app_tunnel_config_proto_msgTypes[2]
+	mi := &file_app_tunnel_config_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -204,7 +273,7 @@ func (x *Config) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Config.ProtoReflect.Descriptor instead.
 func (*Config) Descriptor() ([]byte, []int) {
-	return file_app_tunnel_config_proto_rawDescGZIP(), []int{2}
+	return file_app_tunnel_config_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *Config) GetRole() string {
@@ -298,6 +367,13 @@ func (x *Config) GetAclFile() string {
 	return ""
 }
 
+func (x *Config) GetPairs() []*PairConfig {
+	if x != nil {
+		return x.Pairs
+	}
+	return nil
+}
+
 var File_app_tunnel_config_proto protoreflect.FileDescriptor
 
 const file_app_tunnel_config_proto_rawDesc = "" +
@@ -312,7 +388,13 @@ const file_app_tunnel_config_proto_rawDesc = "" +
 	"\aservice\x18\x02 \x01(\tR\aservice\x12\x16\n" +
 	"\x06listen\x18\x03 \x01(\tR\x06listen\x12\x12\n" +
 	"\x04peer\x18\x04 \x01(\tR\x04peer\x12\x18\n" +
-	"\anetwork\x18\x05 \x01(\tR\anetwork\"\x9f\x04\n" +
+	"\anetwork\x18\x05 \x01(\tR\anetwork\"\xbb\x01\n" +
+	"\n" +
+	"PairConfig\x12\x12\n" +
+	"\x04pair\x18\x01 \x01(\tR\x04pair\x12\x1a\n" +
+	"\boutbound\x18\x02 \x01(\tR\boutbound\x12;\n" +
+	"\x06expose\x18\x03 \x03(\v2#.v2ray.core.app.tunnel.ExposeConfigR\x06expose\x12@\n" +
+	"\bforwards\x18\x04 \x03(\v2$.v2ray.core.app.tunnel.ForwardConfigR\bforwards\"\xd8\x04\n" +
 	"\x06Config\x12\x12\n" +
 	"\x04role\x18\x01 \x01(\tR\x04role\x12\x12\n" +
 	"\x04pair\x18\x02 \x01(\tR\x04pair\x12\x1a\n" +
@@ -328,7 +410,8 @@ const file_app_tunnel_config_proto_rawDesc = "" +
 	"\x0frevocation_file\x18\v \x01(\tR\x0erevocationFile\x12\x1f\n" +
 	"\vstatus_file\x18\f \x01(\tR\n" +
 	"statusFile\x12\x19\n" +
-	"\bacl_file\x18\r \x01(\tR\aaclFile:\x15\x82\xb5\x18\x11\n" +
+	"\bacl_file\x18\r \x01(\tR\aaclFile\x127\n" +
+	"\x05pairs\x18\x0e \x03(\v2!.v2ray.core.app.tunnel.PairConfigR\x05pairs:\x15\x82\xb5\x18\x11\n" +
 	"\aservice\x12\x06tunnelB`\n" +
 	"\x19com.v2ray.core.app.tunnelP\x01Z)github.com/v2fly/v2ray-core/v5/app/tunnel\xaa\x02\x15V2Ray.Core.App.Tunnelb\x06proto3"
 
@@ -344,20 +427,24 @@ func file_app_tunnel_config_proto_rawDescGZIP() []byte {
 	return file_app_tunnel_config_proto_rawDescData
 }
 
-var file_app_tunnel_config_proto_msgTypes = make([]protoimpl.MessageInfo, 3)
+var file_app_tunnel_config_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
 var file_app_tunnel_config_proto_goTypes = []any{
 	(*ExposeConfig)(nil),  // 0: v2ray.core.app.tunnel.ExposeConfig
 	(*ForwardConfig)(nil), // 1: v2ray.core.app.tunnel.ForwardConfig
-	(*Config)(nil),        // 2: v2ray.core.app.tunnel.Config
+	(*PairConfig)(nil),    // 2: v2ray.core.app.tunnel.PairConfig
+	(*Config)(nil),        // 3: v2ray.core.app.tunnel.Config
 }
 var file_app_tunnel_config_proto_depIdxs = []int32{
-	0, // 0: v2ray.core.app.tunnel.Config.expose:type_name -> v2ray.core.app.tunnel.ExposeConfig
-	1, // 1: v2ray.core.app.tunnel.Config.forwards:type_name -> v2ray.core.app.tunnel.ForwardConfig
-	2, // [2:2] is the sub-list for method output_type
-	2, // [2:2] is the sub-list for method input_type
-	2, // [2:2] is the sub-list for extension type_name
-	2, // [2:2] is the sub-list for extension extendee
-	0, // [0:2] is the sub-list for field type_name
+	0, // 0: v2ray.core.app.tunnel.PairConfig.expose:type_name -> v2ray.core.app.tunnel.ExposeConfig
+	1, // 1: v2ray.core.app.tunnel.PairConfig.forwards:type_name -> v2ray.core.app.tunnel.ForwardConfig
+	0, // 2: v2ray.core.app.tunnel.Config.expose:type_name -> v2ray.core.app.tunnel.ExposeConfig
+	1, // 3: v2ray.core.app.tunnel.Config.forwards:type_name -> v2ray.core.app.tunnel.ForwardConfig
+	2, // 4: v2ray.core.app.tunnel.Config.pairs:type_name -> v2ray.core.app.tunnel.PairConfig
+	5, // [5:5] is the sub-list for method output_type
+	5, // [5:5] is the sub-list for method input_type
+	5, // [5:5] is the sub-list for extension type_name
+	5, // [5:5] is the sub-list for extension extendee
+	0, // [0:5] is the sub-list for field type_name
 }
 
 func init() { file_app_tunnel_config_proto_init() }
@@ -371,7 +458,7 @@ func file_app_tunnel_config_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_app_tunnel_config_proto_rawDesc), len(file_app_tunnel_config_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   3,
+			NumMessages:   4,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

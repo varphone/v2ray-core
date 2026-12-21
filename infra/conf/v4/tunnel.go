@@ -20,6 +20,13 @@ type TunnelForwardConfig struct {
 	Network string `json:"network"`
 }
 
+type TunnelPairConfig struct {
+	Pair     string                `json:"pair"`
+	Outbound string                `json:"outbound"`
+	Expose   []TunnelExposeConfig  `json:"expose"`
+	Forwards []TunnelForwardConfig `json:"forwards"`
+}
+
 type TunnelConfig struct {
 	Role                      string                `json:"role"`
 	Pair                      string                `json:"pair"`
@@ -34,6 +41,7 @@ type TunnelConfig struct {
 	RevocationFile            string                `json:"revocationFile"`
 	StatusFile                string                `json:"statusFile"`
 	ACLFile                   string                `json:"aclFile"`
+	Pairs                     []TunnelPairConfig    `json:"pairs"`
 }
 
 func (c *TunnelConfig) Build() (proto.Message, error) {
@@ -49,6 +57,16 @@ func (c *TunnelConfig) Build() (proto.Message, error) {
 		RevocationFile:            c.RevocationFile,
 		StatusFile:                c.StatusFile,
 		AclFile:                   c.ACLFile,
+	}
+	for _, p := range c.Pairs {
+		pairConfig := &tunnel.PairConfig{Pair: p.Pair, Outbound: p.Outbound}
+		for _, e := range p.Expose {
+			pairConfig.Expose = append(pairConfig.Expose, &tunnel.ExposeConfig{Name: e.Name, Target: e.Target, Network: e.Network})
+		}
+		for _, f := range p.Forwards {
+			pairConfig.Forwards = append(pairConfig.Forwards, &tunnel.ForwardConfig{Name: f.Name, Service: f.Service, Listen: f.Listen, Peer: f.Peer, Network: f.Network})
+		}
+		config.Pairs = append(config.Pairs, pairConfig)
 	}
 	for _, e := range c.Expose {
 		config.Expose = append(config.Expose, &tunnel.ExposeConfig{

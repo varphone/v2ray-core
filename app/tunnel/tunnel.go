@@ -25,8 +25,50 @@ func init() {
 
 // Tunnel is the pair-based generic reverse tunnel application.
 type Tunnel struct {
-	server *tunnelServer
-	client *tunnelClient
+	server  *tunnelServer
+	clients []*tunnelClient
+}
+
+func buildClientConfigs(config *Config) ([]*Config, error) {
+	if len(config.Pairs) == 0 {
+		return []*Config{config}, nil
+	}
+	if config.Pair != "" || len(config.Expose) > 0 || len(config.Forwards) > 0 {
+		return nil, newError("tunnel client cannot mix top-level pair/expose/forwards with pairs")
+	}
+	seenPairs := make(map[string]bool)
+	seenListen := make(map[string]bool)
+	configs := make([]*Config, 0, len(config.Pairs))
+	for _, pairConfig := range config.Pairs {
+		if pairConfig.Pair == "" {
+			return nil, newError("tunnel pair token is empty in pairs entry")
+		}
+		if seenPairs[pairConfig.Pair] {
+			return nil, newError("duplicate tunnel pair token in pairs")
+		}
+		seenPairs[pairConfig.Pair] = true
+		outbound := pairConfig.Outbound
+		if outbound == "" {
+			outbound = config.Outbound
+		}
+		if outbound == "" {
+			return nil, newError("tunnel pair outbound is empty")
+		}
+		for _, forward := range pairConfig.Forwards {
+			if seenListen[forward.Listen] {
+				return nil, newError("duplicate tunnel forward listen address across pairs: ", forward.Listen)
+			}
+			seenListen[forward.Listen] = true
+		}
+		configs = append(configs, &Config{
+			Role:     "client",
+			Pair:     pairConfig.Pair,
+			Outbound: outbound,
+			Expose:   pairConfig.Expose,
+			Forwards: pairConfig.Forwards,
+		})
+	}
+	return configs, nil
 }
 
 func (t *Tunnel) Init(ctx context.Context, config *Config, om outbound.Manager) error {
@@ -39,11 +81,17 @@ func (t *Tunnel) Init(ctx context.Context, config *Config, om outbound.Manager) 
 		t.server = server
 		return nil
 	case "client":
-		client, err := newTunnelClient(ctx, om, config)
+		configs, err := buildClientConfigs(config)
 		if err != nil {
 			return err
 		}
-		t.client = client
+		for _, clientConfig := range configs {
+			client, err := newTunnelClient(ctx, om, clientConfig)
+			if err != nil {
+				return err
+			}
+			t.clients = append(t.clients, client)
+		}
 		return nil
 	default:
 		return newError("tunnel role must be server or client")
@@ -58,8 +106,13 @@ func (t *Tunnel) Start() error {
 	if t.server != nil {
 		return t.server.Start()
 	}
-	if t.client != nil {
-		return t.client.Start()
+	for i, client := range t.clients {
+		if err := client.Start(); err != nil {
+			for _, started := range t.clients[:i] {
+				_ = started.Close()
+			}
+			return err
+		}
 	}
 	return nil
 }
@@ -68,8 +121,11 @@ func (t *Tunnel) Close() error {
 	if t.server != nil {
 		return t.server.Close()
 	}
-	if t.client != nil {
-		return t.client.Close()
+	var firstErr error
+	for _, client := range t.clients {
+		if err := client.Close(); err != nil && firstErr == nil {
+			firstErr = err
+		}
 	}
-	return nil
+	return firstErr
 }
