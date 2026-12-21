@@ -88,6 +88,7 @@ func (c *tunnelClient) udpAcceptLoop(conn *stdnet.UDPConn, entry forwardEntry) {
 
 func (s *udpForwardSession) run() {
 	defer s.close()
+	s.start = time.Now()
 	worker := s.client.getForwardWorker()
 	if worker == nil || worker.Closed() {
 		return
@@ -109,7 +110,6 @@ func (s *udpForwardSession) run() {
 		return
 	}
 	s.client.beginStream()
-	s.start = time.Now()
 	defer s.client.endStream()
 	defer common.Close(toRemoteW)
 	defer common.Interrupt(fromRemoteR)

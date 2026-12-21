@@ -280,7 +280,7 @@ v2ray tunnel-metrics -aggregate day -json
 
 指标方向：`bytesUp` 表示客户端发送方向或服务端 forward 发送方向；`bytesDown` 表示接收方向。
 
-客户端首字节延迟统计只对 forward 流计算：TCP 在收到第一段远端数据时记录，UDP 在收到第一个响应数据报时记录。
+客户端首字节延迟统计只对 forward 流计算：TCP 从建立本地 forward 连接后开始计时，在收到第一段远端数据时记录；UDP 从建立转发会话后开始计时，在收到第一个响应数据报时记录。该指标包含完整的隧道转发路径，以及本地程序发送首个请求前的等待时间。
 
 ## MCP 使用和权限
 
