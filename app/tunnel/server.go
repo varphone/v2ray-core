@@ -45,6 +45,7 @@ type tunnelServer struct {
 	revocationFile     string
 	statusFile         string
 	aclFile            string
+	eventLogFile       string
 
 	access          sync.Mutex
 	pairs           map[string]map[string]*serverNode
@@ -52,6 +53,7 @@ type tunnelServer struct {
 	forwardStreams  map[string]map[string]*atomic.Int32
 	revoked         map[string]bool
 	acl             map[string]map[string]bool
+	recentErrors    []TunnelError
 
 	authSuccess     atomic.Uint64
 	authFailures    atomic.Uint64
@@ -100,11 +102,13 @@ func newTunnelServer(ctx context.Context, om outbound.Manager, config *Config) (
 		revocationFile:     config.RevocationFile,
 		statusFile:         config.StatusFile,
 		aclFile:            config.AclFile,
+		eventLogFile:       config.EventLogFile,
 		pairs:              make(map[string]map[string]*serverNode),
 		forwardChannels:    make(map[string]map[string][]*forwardChannel),
 		forwardStreams:     make(map[string]map[string]*atomic.Int32),
 		revoked:            make(map[string]bool),
 		acl:                make(map[string]map[string]bool),
+		recentErrors:       make([]TunnelError, 0),
 		startedAt:          time.Now(),
 		stop:               make(chan struct{}),
 		cleanupDone:        make(chan struct{}),
@@ -321,6 +325,16 @@ func (s *tunnelServer) cleanup() {
 	s.writeStatus()
 }
 
+func (s *tunnelServer) recordServerError(pairID, nodeID, service, code, message string) {
+	entry := newTunnelError(pairID, nodeID, service, code, message)
+	s.access.Lock()
+	s.recentErrors = appendRecentError(s.recentErrors, entry)
+	s.access.Unlock()
+	writeTunnelEvent(s.eventLogFile, "warn", code, map[string]interface{}{
+		"role": "server", "pairId": pairID, "nodeId": nodeID, "service": service, "code": code, "message": message,
+	})
+}
+
 func (s *tunnelServer) writeStatus() {
 	if s.statusFile == "" {
 		return
@@ -346,6 +360,7 @@ func (s *tunnelServer) writeStatus() {
 	}
 	revoked := len(s.revoked)
 	aclEntries := len(s.acl)
+	recentErrors := append([]TunnelError(nil), s.recentErrors...)
 	s.access.Unlock()
 
 	status := map[string]interface{}{
@@ -363,6 +378,10 @@ func (s *tunnelServer) writeStatus() {
 		"limitRejections": s.limitRejections.Load(),
 		"aclEntries":      aclEntries,
 		"aclRejections":   s.aclRejections.Load(),
+		"recentErrors":    recentErrors,
+	}
+	if s.eventLogFile != "" {
+		status["eventLogFile"] = s.eventLogFile
 	}
 	data, err := json.MarshalIndent(status, "", "  ")
 	if err != nil {
@@ -384,6 +403,7 @@ func (s *tunnelServer) Dispatch(ctx context.Context, link *transport.Link) {
 	channel, token, err := readHandshake(reader)
 	if err != nil {
 		s.authFailures.Add(1)
+		s.recordServerError("", "", "", "handshake_failed", err.Error())
 		newError("tunnel handshake failed").Base(err).AtWarning().WriteToLog(session.ExportIDToError(ctx))
 		closeLink(link)
 		return
@@ -391,6 +411,11 @@ func (s *tunnelServer) Dispatch(ctx context.Context, link *transport.Link) {
 	payload, err := VerifyToken(s.authKey, token, time.Now())
 	if err != nil {
 		s.authFailures.Add(1)
+		pairID, nodeID := "", ""
+		if inspected, inspectErr := InspectToken(token); inspectErr == nil {
+			pairID, nodeID = inspected.PairID, inspected.NodeID
+		}
+		s.recordServerError(pairID, nodeID, "", "token_rejected", err.Error())
 		newError("tunnel token rejected").Base(err).AtWarning().WriteToLog(session.ExportIDToError(ctx))
 		closeLink(link)
 		return
@@ -411,6 +436,7 @@ func (s *tunnelServer) Dispatch(ctx context.Context, link *transport.Link) {
 func (s *tunnelServer) registerReverse(ctx context.Context, payload *TokenPayload, link *transport.Link) {
 	if s.isRevoked(payload.PairID, payload.NodeID) {
 		s.limitRejections.Add(1)
+		s.recordServerError(payload.PairID, payload.NodeID, "", "node_revoked", "reverse channel rejected for revoked node")
 		closeLink(link)
 		return
 	}
@@ -420,6 +446,7 @@ func (s *tunnelServer) registerReverse(ctx context.Context, payload *TokenPayloa
 		if len(s.pairs) >= s.maxPairs {
 			s.access.Unlock()
 			s.limitRejections.Add(1)
+			s.recordServerError(payload.PairID, payload.NodeID, "", "pair_limit_reached", "reverse channel rejected at pair limit")
 			newError("tunnel pair limit reached").AtWarning().WriteToLog()
 			closeLink(link)
 			return
@@ -431,6 +458,7 @@ func (s *tunnelServer) registerReverse(ctx context.Context, payload *TokenPayloa
 	if !exists && len(nodes) >= s.maxNodes {
 		s.access.Unlock()
 		s.limitRejections.Add(1)
+		s.recordServerError(payload.PairID, payload.NodeID, "", "node_limit_reached", "reverse channel rejected at node limit")
 		newError("tunnel node limit reached for pair").AtWarning().WriteToLog()
 		closeLink(link)
 		return
@@ -478,6 +506,7 @@ func (s *tunnelServer) registerReverse(ctx context.Context, payload *TokenPayloa
 func (s *tunnelServer) registerForward(ctx context.Context, payload *TokenPayload, link *transport.Link) {
 	if s.isRevoked(payload.PairID, payload.NodeID) {
 		s.limitRejections.Add(1)
+		s.recordServerError(payload.PairID, payload.NodeID, "", "node_revoked", "forward channel rejected for revoked node")
 		closeLink(link)
 		return
 	}
@@ -675,10 +704,12 @@ func (f *forwardDispatcher) reserveStream() bool {
 
 func (f *forwardDispatcher) Dispatch(ctx context.Context, dest net.Destination) (*transport.Link, error) {
 	if !dest.Address.Family().IsDomain() {
+		f.server.recordServerError(f.pairID, f.nodeID, "", "invalid_target", "tunnel forward target must be a service name")
 		return nil, newError("tunnel forward target must be a service name")
 	}
 	peer, service, ok := parseForwardTarget(dest.Address.Domain())
 	if !ok {
+		f.server.recordServerError(f.pairID, f.nodeID, "", "invalid_target", "invalid tunnel forward target")
 		return nil, newError("invalid tunnel forward target")
 	}
 	if peer != "" && peer == f.nodeID {
@@ -686,18 +717,22 @@ func (f *forwardDispatcher) Dispatch(ctx context.Context, dest net.Destination) 
 	}
 	if f.server.isRevoked(f.pairID, f.nodeID) {
 		f.server.limitRejections.Add(1)
+		f.server.recordServerError(f.pairID, f.nodeID, service, "node_revoked", "forward stream rejected for revoked node")
 		return nil, newError("tunnel node is revoked")
 	}
 	if !f.server.serviceAllowed(f.pairID, f.nodeID, service) {
 		f.server.aclRejections.Add(1)
+		f.server.recordServerError(f.pairID, f.nodeID, service, "acl_denied", "tunnel service is not allowed for this node")
 		return nil, newError("tunnel service is not allowed for this node")
 	}
 	if !f.reserveStream() {
+		f.server.recordServerError(f.pairID, f.nodeID, service, "stream_limit_reached", "tunnel forward stream limit reached")
 		return nil, newError("tunnel forward stream limit reached")
 	}
 	worker := f.server.pickPeer(f.pairID, f.nodeID, peer)
 	if worker == nil {
 		f.active.Add(-1)
+		f.server.recordServerError(f.pairID, f.nodeID, service, "peer_offline", "tunnel peer is offline or ambiguous")
 		return nil, newError("tunnel peer is offline or ambiguous")
 	}
 
@@ -707,6 +742,7 @@ func (f *forwardDispatcher) Dispatch(ctx context.Context, dest net.Destination) 
 		Target: net.TCPDestination(net.DomainAddress(service), 0),
 	})
 	if !worker.Dispatch(peerCtx, &transport.Link{Reader: upR, Writer: downW}) {
+		f.server.recordServerError(f.pairID, f.nodeID, service, "peer_unavailable", "tunnel peer is unavailable")
 		f.active.Add(-1)
 		common.Close(upW)
 		common.Interrupt(upR)

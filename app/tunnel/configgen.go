@@ -20,9 +20,10 @@ type DeviceSpec struct {
 }
 
 type ConfigExposeSpec struct {
-	Name    string `json:"name"`
-	Target  string `json:"target"`
-	Network string `json:"network,omitempty"`
+	Name        string `json:"name"`
+	Target      string `json:"target"`
+	Network     string `json:"network,omitempty"`
+	Description string `json:"description,omitempty"`
 }
 
 type ConfigForwardSpec struct {
@@ -48,6 +49,7 @@ type ConfigGenerationOptions struct {
 	TTL            string
 	Now            time.Time
 	StatusFile     string
+	EventLogFile   string
 	ExistingTokens map[string]string
 	ExistingFiles  map[string][]byte
 }
@@ -68,15 +70,16 @@ type GeneratedPairInfo struct {
 
 // ManifestListener describes an exposed target or a local forward listener.
 type ManifestListener struct {
-	PairID  string `json:"pairId"`
-	NodeID  string `json:"nodeId"`
-	Type    string `json:"type"`
-	Name    string `json:"name"`
-	Service string `json:"service,omitempty"`
-	Peer    string `json:"peer,omitempty"`
-	Network string `json:"network"`
-	Listen  string `json:"listen,omitempty"`
-	Target  string `json:"target,omitempty"`
+	PairID      string `json:"pairId"`
+	NodeID      string `json:"nodeId"`
+	Type        string `json:"type"`
+	Name        string `json:"name"`
+	Service     string `json:"service,omitempty"`
+	Peer        string `json:"peer,omitempty"`
+	Network     string `json:"network"`
+	Listen      string `json:"listen,omitempty"`
+	Target      string `json:"target,omitempty"`
+	Description string `json:"description,omitempty"`
 }
 
 // ManifestDevice describes one generated client configuration file.
@@ -89,10 +92,11 @@ type ManifestDevice struct {
 
 // Manifest is a secret-free summary of generated configurations.
 type Manifest struct {
-	Version     int              `json:"version"`
-	GeneratedAt string           `json:"generatedAt"`
-	StatusFile  string           `json:"statusFile,omitempty"`
-	Devices     []ManifestDevice `json:"devices"`
+	Version      int              `json:"version"`
+	GeneratedAt  string           `json:"generatedAt"`
+	StatusFile   string           `json:"statusFile,omitempty"`
+	EventLogFile string           `json:"eventLogFile,omitempty"`
+	Devices      []ManifestDevice `json:"devices"`
 }
 
 // GeneratedFile is the per-file result of a generation run.
@@ -224,7 +228,11 @@ func buildPairEntry(device DeviceSpec, opts ConfigGenerationOptions, seenTokens 
 		if network != "tcp" && network != "udp" {
 			return nil, "", newError("unsupported expose network: ", network)
 		}
-		expose = append(expose, map[string]interface{}{"name": e.Name, "target": e.Target, "network": network})
+		item := map[string]interface{}{"name": e.Name, "target": e.Target, "network": network}
+		if e.Description != "" {
+			item["description"] = e.Description
+		}
+		expose = append(expose, item)
 	}
 	forwards := make([]map[string]interface{}, 0, len(device.Forwards))
 	for _, f := range device.Forwards {
@@ -265,7 +273,7 @@ func listenersForDevice(device DeviceSpec) []ManifestListener {
 			network = "tcp"
 		}
 		listeners = append(listeners, ManifestListener{
-			PairID: device.PairID, NodeID: device.NodeID, Type: "expose", Name: e.Name, Service: e.Name, Network: network, Target: e.Target,
+			PairID: device.PairID, NodeID: device.NodeID, Type: "expose", Name: e.Name, Service: e.Name, Network: network, Target: e.Target, Description: e.Description,
 		})
 	}
 	for _, f := range device.Forwards {
@@ -372,10 +380,11 @@ func GenerateConfigsDetailed(spec *ConfigSpec, opts ConfigGenerationOptions) (*G
 	result := &GenerationResult{
 		Files: files,
 		Manifest: Manifest{
-			Version:     1,
-			GeneratedAt: opts.Now.UTC().Format(time.RFC3339),
-			StatusFile:  opts.StatusFile,
-			Devices:     make([]ManifestDevice, 0),
+			Version:      1,
+			GeneratedAt:  opts.Now.UTC().Format(time.RFC3339),
+			StatusFile:   opts.StatusFile,
+			EventLogFile: opts.EventLogFile,
+			Devices:      make([]ManifestDevice, 0),
 		},
 		Devices: make([]GeneratedFile, 0),
 	}
@@ -438,6 +447,9 @@ func GenerateConfigsDetailed(spec *ConfigSpec, opts ConfigGenerationOptions) (*G
 		if opts.StatusFile != "" {
 			tunnelConfig["statusFile"] = opts.StatusFile
 		}
+		if opts.EventLogFile != "" {
+			tunnelConfig["eventLogFile"] = opts.EventLogFile
+		}
 		if err := writeConfig(name, name+".json", tunnelConfig, pairsInfo, listeners); err != nil {
 			return nil, err
 		}
@@ -455,6 +467,9 @@ func GenerateConfigsDetailed(spec *ConfigSpec, opts ConfigGenerationOptions) (*G
 		}
 		if opts.StatusFile != "" {
 			tunnelConfig["statusFile"] = opts.StatusFile
+		}
+		if opts.EventLogFile != "" {
+			tunnelConfig["eventLogFile"] = opts.EventLogFile
 		}
 		pairsInfo := []GeneratedPairInfo{{
 			PairID: device.PairID, NodeID: device.NodeID, ExpiresAt: formatTokenExpiry(entry.expiresAt), TokenReused: entry.tokenReused,

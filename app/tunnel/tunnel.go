@@ -67,11 +67,12 @@ func buildClientConfigs(config *Config) ([]*Config, error) {
 			seenListen[forward.Listen] = true
 		}
 		configs = append(configs, &Config{
-			Role:     "client",
-			Pair:     pairConfig.Pair,
-			Outbound: outbound,
-			Expose:   pairConfig.Expose,
-			Forwards: pairConfig.Forwards,
+			Role:         "client",
+			Pair:         pairConfig.Pair,
+			Outbound:     outbound,
+			Expose:       pairConfig.Expose,
+			Forwards:     pairConfig.Forwards,
+			EventLogFile: config.EventLogFile,
 		})
 	}
 	return configs, nil

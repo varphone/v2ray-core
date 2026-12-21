@@ -27,6 +27,7 @@ type ExposeConfig struct {
 	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	Target        string                 `protobuf:"bytes,2,opt,name=target,proto3" json:"target,omitempty"`
 	Network       string                 `protobuf:"bytes,3,opt,name=network,proto3" json:"network,omitempty"`
+	Description   string                 `protobuf:"bytes,4,opt,name=description,proto3" json:"description,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -78,6 +79,13 @@ func (x *ExposeConfig) GetTarget() string {
 func (x *ExposeConfig) GetNetwork() string {
 	if x != nil {
 		return x.Network
+	}
+	return ""
+}
+
+func (x *ExposeConfig) GetDescription() string {
+	if x != nil {
+		return x.Description
 	}
 	return ""
 }
@@ -242,6 +250,7 @@ type Config struct {
 	StatusFile                string                 `protobuf:"bytes,12,opt,name=status_file,json=statusFile,proto3" json:"status_file,omitempty"`
 	AclFile                   string                 `protobuf:"bytes,13,opt,name=acl_file,json=aclFile,proto3" json:"acl_file,omitempty"`
 	Pairs                     []*PairConfig          `protobuf:"bytes,14,rep,name=pairs,proto3" json:"pairs,omitempty"`
+	EventLogFile              string                 `protobuf:"bytes,15,opt,name=event_log_file,json=eventLogFile,proto3" json:"event_log_file,omitempty"`
 	unknownFields             protoimpl.UnknownFields
 	sizeCache                 protoimpl.SizeCache
 }
@@ -374,15 +383,23 @@ func (x *Config) GetPairs() []*PairConfig {
 	return nil
 }
 
+func (x *Config) GetEventLogFile() string {
+	if x != nil {
+		return x.EventLogFile
+	}
+	return ""
+}
+
 var File_app_tunnel_config_proto protoreflect.FileDescriptor
 
 const file_app_tunnel_config_proto_rawDesc = "" +
 	"\n" +
-	"\x17app/tunnel/config.proto\x12\x15v2ray.core.app.tunnel\x1a common/protoext/extensions.proto\"T\n" +
+	"\x17app/tunnel/config.proto\x12\x15v2ray.core.app.tunnel\x1a common/protoext/extensions.proto\"v\n" +
 	"\fExposeConfig\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n" +
 	"\x06target\x18\x02 \x01(\tR\x06target\x12\x18\n" +
-	"\anetwork\x18\x03 \x01(\tR\anetwork\"\x83\x01\n" +
+	"\anetwork\x18\x03 \x01(\tR\anetwork\x12 \n" +
+	"\vdescription\x18\x04 \x01(\tR\vdescription\"\x83\x01\n" +
 	"\rForwardConfig\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
 	"\aservice\x18\x02 \x01(\tR\aservice\x12\x16\n" +
@@ -394,7 +411,7 @@ const file_app_tunnel_config_proto_rawDesc = "" +
 	"\x04pair\x18\x01 \x01(\tR\x04pair\x12\x1a\n" +
 	"\boutbound\x18\x02 \x01(\tR\boutbound\x12;\n" +
 	"\x06expose\x18\x03 \x03(\v2#.v2ray.core.app.tunnel.ExposeConfigR\x06expose\x12@\n" +
-	"\bforwards\x18\x04 \x03(\v2$.v2ray.core.app.tunnel.ForwardConfigR\bforwards\"\xd8\x04\n" +
+	"\bforwards\x18\x04 \x03(\v2$.v2ray.core.app.tunnel.ForwardConfigR\bforwards\"\xfe\x04\n" +
 	"\x06Config\x12\x12\n" +
 	"\x04role\x18\x01 \x01(\tR\x04role\x12\x12\n" +
 	"\x04pair\x18\x02 \x01(\tR\x04pair\x12\x1a\n" +
@@ -411,7 +428,8 @@ const file_app_tunnel_config_proto_rawDesc = "" +
 	"\vstatus_file\x18\f \x01(\tR\n" +
 	"statusFile\x12\x19\n" +
 	"\bacl_file\x18\r \x01(\tR\aaclFile\x127\n" +
-	"\x05pairs\x18\x0e \x03(\v2!.v2ray.core.app.tunnel.PairConfigR\x05pairs:\x15\x82\xb5\x18\x11\n" +
+	"\x05pairs\x18\x0e \x03(\v2!.v2ray.core.app.tunnel.PairConfigR\x05pairs\x12$\n" +
+	"\x0eevent_log_file\x18\x0f \x01(\tR\feventLogFile:\x15\x82\xb5\x18\x11\n" +
 	"\aservice\x12\x06tunnelB`\n" +
 	"\x19com.v2ray.core.app.tunnelP\x01Z)github.com/v2fly/v2ray-core/v5/app/tunnel\xaa\x02\x15V2Ray.Core.App.Tunnelb\x06proto3"
 

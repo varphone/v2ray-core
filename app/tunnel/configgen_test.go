@@ -161,7 +161,7 @@ func TestGenerateConfigsDetailedReconcile(t *testing.T) {
 		{
 			Device: "gateway-a",
 			PairID: "pair-1", NodeID: "node-1",
-			Expose:   []ConfigExposeSpec{{Name: "ssh", Target: "127.0.0.1:22"}},
+			Expose:   []ConfigExposeSpec{{Name: "ssh", Target: "127.0.0.1:22", Description: "office shell"}},
 			Forwards: []ConfigForwardSpec{{Name: "web", Service: "web", Listen: "127.0.0.1:18081"}},
 		},
 		{
@@ -172,7 +172,8 @@ func TestGenerateConfigsDetailedReconcile(t *testing.T) {
 	}}
 	opts := ConfigGenerationOptions{
 		AuthKey: key, TunnelUUID: "tunnel-uuid", Server: "example.com", Port: 443, Path: "/tunnel", TTL: "2h", Now: now,
-		StatusFile: "/run/v2ray/tunnel-status.json",
+		StatusFile:   "/run/v2ray/tunnel-status.json",
+		EventLogFile: "/var/log/v2ray/tunnel-events.jsonl",
 	}
 	first, err := GenerateConfigsDetailed(spec, opts)
 	if err != nil {
@@ -185,6 +186,12 @@ func TestGenerateConfigsDetailedReconcile(t *testing.T) {
 	}
 	if first.Manifest.StatusFile != "/run/v2ray/tunnel-status.json" {
 		t.Fatalf("manifest statusFile = %q", first.Manifest.StatusFile)
+	}
+	if first.Manifest.EventLogFile != "/var/log/v2ray/tunnel-events.jsonl" {
+		t.Fatalf("manifest eventLogFile = %q", first.Manifest.EventLogFile)
+	}
+	if first.Devices[0].Listeners[0].Description != "office shell" {
+		t.Fatalf("manifest listener description = %q", first.Devices[0].Listeners[0].Description)
 	}
 	if first.Devices[0].File != "gateway-a.json" || len(first.Devices[0].Pairs) != 2 {
 		t.Fatalf("unexpected devices: %+v", first.Devices)

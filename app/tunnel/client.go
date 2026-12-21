@@ -18,9 +18,10 @@ import (
 )
 
 type exposeEntry struct {
-	name    string
-	target  string
-	network string
+	name        string
+	target      string
+	network     string
+	description string
 }
 
 type forwardEntry struct {
@@ -52,6 +53,7 @@ type tunnelClient struct {
 	reconnects       uint64
 	lastError        string
 	lastErrorAt      time.Time
+	recentErrors     []TunnelError
 }
 
 func newTunnelClient(ctx context.Context, om outbound.Manager, config *Config) (*tunnelClient, error) {
@@ -88,7 +90,7 @@ func newTunnelClient(ctx context.Context, om outbound.Manager, config *Config) (
 		if network != "tcp" && network != "udp" {
 			return nil, newError("unsupported tunnel expose network: ", network)
 		}
-		client.expose[entry.Name] = exposeEntry{name: entry.Name, target: entry.Target, network: network}
+		client.expose[entry.Name] = exposeEntry{name: entry.Name, target: entry.Target, network: network, description: entry.Description}
 	}
 
 	seenListen := make(map[string]bool)

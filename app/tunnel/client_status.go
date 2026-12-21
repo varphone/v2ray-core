@@ -29,14 +29,16 @@ type ClientPairStatus struct {
 	Reconnects       uint64          `json:"reconnects"`
 	LastError        string          `json:"lastError"`
 	LastErrorAt      string          `json:"lastErrorAt,omitempty"`
+	RecentErrors     []TunnelError   `json:"recentErrors,omitempty"`
 	Expose           []ClientService `json:"expose"`
 }
 
 // ClientService describes an exposed service configured on a client.
 type ClientService struct {
-	Name    string `json:"name"`
-	Target  string `json:"target"`
-	Network string `json:"network"`
+	Name        string `json:"name"`
+	Target      string `json:"target"`
+	Network     string `json:"network"`
+	Description string `json:"description,omitempty"`
 }
 
 // ClientListener describes a local forward listener on a client.
@@ -84,16 +86,29 @@ func (c *tunnelClient) recordClientError(channel string, err error) {
 	if err == nil {
 		return
 	}
+	pairID, nodeID := decodeTokenIdentity(c.cfg.Pair)
+	message := channel + ": " + err.Error()
+	now := time.Now()
+	entry := TunnelError{Time: now.UTC().Format(time.RFC3339Nano), PairID: pairID, NodeID: nodeID, Code: "client_error", Message: message}
 	c.statusMu.Lock()
-	defer c.statusMu.Unlock()
-	c.lastError = channel + ": " + err.Error()
-	c.lastErrorAt = time.Now()
+	c.lastError = message
+	c.lastErrorAt = now
+	c.recentErrors = appendRecentError(c.recentErrors, entry)
+	c.statusMu.Unlock()
+	writeTunnelEvent(c.cfg.EventLogFile, "warn", "client_error", map[string]interface{}{
+		"role": "client", "pairId": pairID, "nodeId": nodeID, "code": "client_error", "message": message,
+	})
 }
 
 func (c *tunnelClient) recordReconnect() {
+	pairID, nodeID := decodeTokenIdentity(c.cfg.Pair)
 	c.statusMu.Lock()
 	c.reconnects++
+	reconnects := c.reconnects
 	c.statusMu.Unlock()
+	writeTunnelEvent(c.cfg.EventLogFile, "info", "reconnect", map[string]interface{}{
+		"role": "client", "pairId": pairID, "nodeId": nodeID, "reconnects": reconnects,
+	})
 }
 
 func (c *tunnelClient) snapshotStatus() ClientPairStatus {
@@ -103,6 +118,7 @@ func (c *tunnelClient) snapshotStatus() ClientPairStatus {
 		ForwardConnected: c.forwardConnected,
 		Reconnects:       c.reconnects,
 		LastError:        c.lastError,
+		RecentErrors:     append([]TunnelError(nil), c.recentErrors...),
 	}
 	lastErrorAt := c.lastErrorAt
 	c.statusMu.Unlock()
@@ -113,7 +129,7 @@ func (c *tunnelClient) snapshotStatus() ClientPairStatus {
 	}
 	status.Expose = make([]ClientService, 0, len(c.expose))
 	for _, entry := range c.expose {
-		status.Expose = append(status.Expose, ClientService{Name: entry.name, Target: entry.target, Network: entry.network})
+		status.Expose = append(status.Expose, ClientService{Name: entry.name, Target: entry.target, Network: entry.network, Description: entry.description})
 	}
 	return status
 }

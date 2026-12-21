@@ -16,8 +16,9 @@ func TestClientStatusSnapshotAndWrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	eventFile := filepath.Join(t.TempDir(), "events.jsonl")
 	client := &tunnelClient{
-		cfg: &Config{Pair: token, Outbound: "tunnel-out"},
+		cfg: &Config{Pair: token, Outbound: "tunnel-out", EventLogFile: eventFile},
 		expose: map[string]exposeEntry{
 			"ssh": {name: "ssh", target: "127.0.0.1:22", network: "tcp"},
 		},
@@ -56,5 +57,15 @@ func TestClientStatusSnapshotAndWrite(t *testing.T) {
 	}
 	if status.Listeners[0].Listen != "127.0.0.1:18080" || status.Listeners[0].Peer != "other" {
 		t.Fatalf("unexpected listener: %+v", status.Listeners[0])
+	}
+	if len(pair.RecentErrors) != 1 || pair.RecentErrors[0].Code != "client_error" {
+		t.Fatalf("unexpected recent errors: %+v", pair.RecentErrors)
+	}
+	eventData, err := os.ReadFile(eventFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(eventData), `"event":"client_error"`) || strings.Contains(string(eventData), token) {
+		t.Fatalf("unexpected event log: %s", eventData)
 	}
 }

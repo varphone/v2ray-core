@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -160,5 +161,43 @@ func TestForwardDispatcherACLRejects(t *testing.T) {
 	}
 	if server.aclRejections.Load() != 1 {
 		t.Fatalf("aclRejections=%d want 1", server.aclRejections.Load())
+	}
+}
+
+func TestServerRecentErrorsAndEventLog(t *testing.T) {
+	dir := t.TempDir()
+	statusFile := filepath.Join(dir, "status.json")
+	eventFile := filepath.Join(dir, "events.jsonl")
+	server := &tunnelServer{
+		statusFile: statusFile, eventLogFile: eventFile, startedAt: time.Now(),
+		recentErrors: make([]TunnelError, 0),
+		revoked:      make(map[string]bool), acl: make(map[string]map[string]bool),
+		pairs: make(map[string]map[string]*serverNode), forwardChannels: make(map[string]map[string][]*forwardChannel),
+		forwardStreams: make(map[string]map[string]*atomic.Int32),
+	}
+	server.recordServerError("pair-a", "node-1", "web", "acl_denied", "tunnel service is not allowed for this node")
+	server.writeStatus()
+	data, err := os.ReadFile(statusFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var status map[string]interface{}
+	if err := json.Unmarshal(data, &status); err != nil {
+		t.Fatal(err)
+	}
+	errors, ok := status["recentErrors"].([]interface{})
+	if !ok || len(errors) != 1 {
+		t.Fatalf("unexpected recentErrors: %v", status["recentErrors"])
+	}
+	entry := errors[0].(map[string]interface{})
+	if entry["code"] != "acl_denied" || entry["pairId"] != "pair-a" {
+		t.Fatalf("unexpected error entry: %v", entry)
+	}
+	eventData, err := os.ReadFile(eventFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(eventData), "\"event\":\"acl_denied\"") || !strings.Contains(string(eventData), "\"role\":\"server\"") {
+		t.Fatalf("unexpected event log: %s", eventData)
 	}
 }

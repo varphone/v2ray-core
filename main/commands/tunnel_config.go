@@ -16,7 +16,7 @@ import (
 
 var CmdTunnelConfig = &base.Command{
 	CustomFlags: true,
-	UsageLine:   "{{.Exec}} tunnel-config [-spec file] [-out dir] [-auth-key key] [-tunnel-uuid uuid] [-server host] [-port 443] [-path /tunnel] [-ttl 8760h] [-status-file file] [-force] [-dry-run] [-reconcile] [-json]",
+	UsageLine:   "{{.Exec}} tunnel-config [-spec file] [-out dir] [-auth-key key] [-tunnel-uuid uuid] [-server host] [-port 443] [-path /tunnel] [-ttl 8760h] [-status-file file] [-event-log-file file] [-force] [-dry-run] [-reconcile] [-json]",
 	Short:       "generate batch tunnel client configurations",
 	Long: `Generate one ready-to-use client configuration per device from a JSON spec.
 
@@ -52,6 +52,7 @@ func executeTunnelConfig(cmd *base.Command, args []string) {
 	path := cmd.Flag.String("path", "/tunnel", "")
 	ttl := cmd.Flag.String("ttl", "8760h", "")
 	statusFile := cmd.Flag.String("status-file", "/run/v2ray/tunnel-status.json", "")
+	eventLogFile := cmd.Flag.String("event-log-file", "/var/log/v2ray/tunnel-events.jsonl", "")
 	force := cmd.Flag.Bool("force", false, "")
 	dryRun := cmd.Flag.Bool("dry-run", false, "")
 	reconcile := cmd.Flag.Bool("reconcile", false, "")
@@ -131,6 +132,7 @@ func executeTunnelConfig(cmd *base.Command, args []string) {
 		Path:           *path,
 		TTL:            *ttl,
 		StatusFile:     *statusFile,
+		EventLogFile:   *eventLogFile,
 		ExistingTokens: existingTokens,
 		ExistingFiles:  existingFiles,
 	})
@@ -158,6 +160,28 @@ func executeTunnelConfig(cmd *base.Command, args []string) {
 	canApply := len(conflicts) == 0
 
 	manifestPath := filepath.Join(*outDir, "manifest.json")
+	removedFiles := make([]string, 0)
+	if *reconcile {
+		if manifestData, err := os.ReadFile(manifestPath); err == nil {
+			var previous tunnel.Manifest
+			if json.Unmarshal(manifestData, &previous) == nil {
+				for _, device := range previous.Devices {
+					name := device.File
+					if name == "" || filepath.Base(name) != name || name == "manifest.json" || !strings.HasSuffix(name, ".json") {
+						continue
+					}
+					if _, exists := result.Files[name]; exists {
+						continue
+					}
+					if _, err := os.Stat(filepath.Join(*outDir, name)); err == nil {
+						removedFiles = append(removedFiles, name)
+					}
+				}
+			}
+		}
+		sort.Strings(removedFiles)
+	}
+
 	if !*dryRun {
 		if !canApply {
 			fail("output files exist (use -force or -reconcile): %s", strings.Join(conflicts, ", "))
@@ -177,6 +201,12 @@ func executeTunnelConfig(cmd *base.Command, args []string) {
 				return
 			}
 			_ = os.Chmod(path, 0600)
+		}
+		for _, name := range removedFiles {
+			if err := os.Remove(filepath.Join(*outDir, name)); err != nil && !os.IsNotExist(err) {
+				fail("failed to remove stale config %s: %s", name, err)
+				return
+			}
 		}
 		manifestData, err := json.MarshalIndent(result.Manifest, "", "  ")
 		if err != nil {
@@ -201,12 +231,20 @@ func executeTunnelConfig(cmd *base.Command, args []string) {
 			"manifestPath": manifestPath,
 			"canApply":     canApply,
 			"conflicts":    conflicts,
+			"removed":      removedFiles,
 			"files":        files,
 			"manifest":     result.Manifest,
 		}
 		data, _ := json.MarshalIndent(envelope, "", "  ")
 		fmt.Println(string(data))
 		return
+	}
+	for _, name := range removedFiles {
+		if *dryRun {
+			fmt.Printf("remove %s\n", filepath.Join(*outDir, name))
+		} else {
+			fmt.Printf("removed %s\n", filepath.Join(*outDir, name))
+		}
 	}
 	for _, file := range files {
 		if *dryRun {

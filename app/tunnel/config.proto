@@ -12,6 +12,7 @@ message ExposeConfig {
   string name = 1;
   string target = 2;
   string network = 3;
+  string description = 4;
 }
 
 message ForwardConfig {
@@ -48,4 +49,5 @@ message Config {
   string status_file = 12;
   string acl_file = 13;
   repeated PairConfig pairs = 14;
+  string event_log_file = 15;
 }
