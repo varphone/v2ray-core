@@ -18,7 +18,7 @@ func TestGenerateConfigs(t *testing.T) {
 		Forwards: []ConfigForwardSpec{{Name: "remote", Service: "ssh", Listen: "127.0.0.1:2222", Peer: "home"}},
 	}}}
 	files, err := GenerateConfigs(spec, ConfigGenerationOptions{
-		AuthKey: key, RelayUUID: "relay-uuid", Server: "example.com", Port: 443, Path: "/tunnel", TTL: "2h", Now: now,
+		AuthKey: key, TunnelUUID: "tunnel-uuid", Server: "example.com", Port: 443, Path: "/tunnel", TTL: "2h", Now: now,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -57,7 +57,7 @@ func TestGenerateConfigs(t *testing.T) {
 
 func TestGenerateConfigsValidation(t *testing.T) {
 	key := bytes.Repeat([]byte{0x44}, 32)
-	opts := ConfigGenerationOptions{AuthKey: key, RelayUUID: "relay", Server: "example.com", Port: 443}
+	opts := ConfigGenerationOptions{AuthKey: key, TunnelUUID: "tunnel", Server: "example.com", Port: 443}
 	cases := []*ConfigSpec{
 		{},
 		{Devices: []DeviceSpec{{PairID: "p", NodeID: "n"}}},

@@ -37,13 +37,13 @@ type ConfigSpec struct {
 
 // ConfigGenerationOptions controls transport and token generation.
 type ConfigGenerationOptions struct {
-	AuthKey   []byte
-	RelayUUID string
-	Server    string
-	Port      int
-	Path      string
-	TTL       string
-	Now       time.Time
+	AuthKey    []byte
+	TunnelUUID string
+	Server     string
+	Port       int
+	Path       string
+	TTL        string
+	Now        time.Time
 }
 
 type generatedConfig struct {
@@ -74,8 +74,8 @@ func GenerateConfigs(spec *ConfigSpec, opts ConfigGenerationOptions) (map[string
 	if len(opts.AuthKey) == 0 {
 		return nil, newError("auth key is empty")
 	}
-	if opts.RelayUUID == "" {
-		return nil, newError("relay UUID is empty")
+	if opts.TunnelUUID == "" {
+		return nil, newError("tunnel UUID is empty")
 	}
 	if opts.Server == "" {
 		return nil, newError("server is empty")
@@ -179,7 +179,7 @@ func GenerateConfigs(spec *ConfigSpec, opts ConfigGenerationOptions) (map[string
 					"address": opts.Server,
 					"port":    opts.Port,
 					"users": []map[string]interface{}{{
-						"id":      opts.RelayUUID,
+						"id":      opts.TunnelUUID,
 						"alterId": 0,
 					}},
 				}},

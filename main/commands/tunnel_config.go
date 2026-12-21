@@ -13,13 +13,13 @@ import (
 
 var CmdTunnelConfig = &base.Command{
 	CustomFlags: true,
-	UsageLine:   "{{.Exec}} tunnel-config [-spec file] [-out dir] [-auth-key key] [-relay-uuid uuid] [-server host] [-port 443] [-path /tunnel] [-ttl 8760h] [-force]",
+	UsageLine:   "{{.Exec}} tunnel-config [-spec file] [-out dir] [-auth-key key] [-tunnel-uuid uuid] [-server host] [-port 443] [-path /tunnel] [-ttl 8760h] [-force]",
 	Short:       "generate batch tunnel client configurations",
 	Long: `Generate one ready-to-use client configuration per device from a JSON spec.
 
 The auth key can also be supplied through V2RAY_TUNNEL_AUTH_KEY and the
-relay UUID through V2RAY_TUNNEL_RELAY_UUID. Generated configs contain only
-the relay-only outbound and do not include the normal proxy credentials.
+tunnel UUID through V2RAY_TUNNEL_UUID. Generated configs contain only
+the tunnel outbound and do not include the normal proxy credentials.
 Existing output files are not overwritten unless -force is set.
 `,
 	Run: executeTunnelConfig,
@@ -27,7 +27,7 @@ Existing output files are not overwritten unless -force is set.
 
 func executeTunnelConfig(cmd *base.Command, args []string) {
 	authKeyFlag := cmd.Flag.String("auth-key", "", "")
-	relayUUIDFlag := cmd.Flag.String("relay-uuid", "", "")
+	tunnelUUIDFlag := cmd.Flag.String("tunnel-uuid", "", "")
 	specPath := cmd.Flag.String("spec", "", "")
 	outDir := cmd.Flag.String("out", "", "")
 	server := cmd.Flag.String("server", "my.vaxpl.com", "")
@@ -41,11 +41,11 @@ func executeTunnelConfig(cmd *base.Command, args []string) {
 	if authKey == "" {
 		authKey = os.Getenv("V2RAY_TUNNEL_AUTH_KEY")
 	}
-	relayUUID := *relayUUIDFlag
-	if relayUUID == "" {
-		relayUUID = os.Getenv("V2RAY_TUNNEL_RELAY_UUID")
+	tunnelUUID := *tunnelUUIDFlag
+	if tunnelUUID == "" {
+		tunnelUUID = os.Getenv("V2RAY_TUNNEL_UUID")
 	}
-	if authKey == "" || relayUUID == "" || *specPath == "" || *outDir == "" {
+	if authKey == "" || tunnelUUID == "" || *specPath == "" || *outDir == "" {
 		cmd.Usage()
 		return
 	}
@@ -68,12 +68,12 @@ func executeTunnelConfig(cmd *base.Command, args []string) {
 		base.Fatalf("failed to parse spec: %s", err)
 	}
 	files, err := tunnel.GenerateConfigs(&spec, tunnel.ConfigGenerationOptions{
-		AuthKey:   key,
-		RelayUUID: relayUUID,
-		Server:    *server,
-		Port:      *port,
-		Path:      *path,
-		TTL:       *ttl,
+		AuthKey:    key,
+		TunnelUUID: tunnelUUID,
+		Server:     *server,
+		Port:       *port,
+		Path:       *path,
+		TTL:        *ttl,
 	})
 	if err != nil {
 		base.Fatalf("%s", err)
