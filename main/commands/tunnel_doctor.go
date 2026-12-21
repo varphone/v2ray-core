@@ -346,7 +346,23 @@ func doctorTunnelConfig(path string, cfg *v4.TunnelConfig, outbounds []struct {
 }
 
 func doctorServerConfig(cfg *v4.TunnelConfig, statusFileFlag, revokedFileFlag, aclFileFlag string, now time.Time, add func(name, status, message string)) {
-	if _, err := tunnel.DecodeAuthKey(cfg.AuthKey); err != nil {
+	authKeyValue := cfg.AuthKey
+	if cfg.AuthKeyFile != "" {
+		if cfg.AuthKey != "" {
+			add("auth-key", "error", "authKey and authKeyFile cannot both be set")
+		}
+		data, err := os.ReadFile(cfg.AuthKeyFile)
+		if err != nil {
+			add("auth-key", "error", "failed to read authKeyFile: "+err.Error())
+			authKeyValue = ""
+		} else {
+			authKeyValue = strings.TrimSpace(string(data))
+			if info, err := os.Stat(cfg.AuthKeyFile); err == nil && info.Mode().Perm()&0077 != 0 {
+				add("auth-key.permissions", "warning", fmt.Sprintf("authKeyFile is accessible outside root (%o)", info.Mode().Perm()))
+			}
+		}
+	}
+	if _, err := tunnel.DecodeAuthKey(authKeyValue); err != nil {
 		add("auth-key", "error", err.Error())
 	} else {
 		add("auth-key", "ok", "configured")

@@ -88,7 +88,18 @@ func revocationKey(pairID, nodeID string) string {
 }
 
 func newTunnelServer(ctx context.Context, om outbound.Manager, config *Config) (*tunnelServer, error) {
-	key, err := DecodeAuthKey(config.AuthKey)
+	authKeyValue := config.AuthKey
+	if config.AuthKeyFile != "" {
+		if config.AuthKey != "" {
+			return nil, newError("tunnel authKey and authKeyFile cannot both be set")
+		}
+		data, err := os.ReadFile(config.AuthKeyFile)
+		if err != nil {
+			return nil, newError("failed to read tunnel authKeyFile").Base(err)
+		}
+		authKeyValue = strings.TrimSpace(string(data))
+	}
+	key, err := DecodeAuthKey(authKeyValue)
 	if err != nil {
 		return nil, err
 	}

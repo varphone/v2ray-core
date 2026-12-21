@@ -3,6 +3,7 @@ package tunnel
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -255,5 +256,31 @@ func TestServerVerifyTokenWithPreviousKey(t *testing.T) {
 	unknown, _ := SignToken(bytes.Repeat([]byte{0x23}, 32), TokenPayload{PairID: "p", NodeID: "n"})
 	if _, err := server.verifyToken(unknown, now); err == nil {
 		t.Fatal("unknown token accepted")
+	}
+}
+
+func TestServerAuthKeyFile(t *testing.T) {
+	key := bytes.Repeat([]byte{0x45}, 32)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "auth.key")
+	if err := os.WriteFile(path, []byte(base64.RawURLEncoding.EncodeToString(key)+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	server, err := newTunnelServer(context.Background(), nil, &Config{AuthKeyFile: path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, err := SignToken(key, TokenPayload{PairID: "p", NodeID: "n"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := server.verifyToken(token, time.Now()); err != nil {
+		t.Fatalf("token signed with file key rejected: %v", err)
+	}
+	if _, err := newTunnelServer(context.Background(), nil, &Config{AuthKey: string(key), AuthKeyFile: path}); err == nil {
+		t.Fatal("config with both authKey and authKeyFile accepted")
+	}
+	if _, err := newTunnelServer(context.Background(), nil, &Config{AuthKeyFile: filepath.Join(dir, "missing")}); err == nil {
+		t.Fatal("missing authKeyFile accepted")
 	}
 }
