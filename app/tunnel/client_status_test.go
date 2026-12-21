@@ -75,6 +75,21 @@ func TestClientStatusSnapshotAndWrite(t *testing.T) {
 	if pair.P50FirstByteMs != 12 || pair.P95FirstByteMs != 12 || pair.P99FirstByteMs != 12 {
 		t.Fatalf("unexpected latency percentiles: %+v", pair)
 	}
+	if len(pair.FirstByteHistogram) != len(firstByteHistogramBoundsMs)+1 {
+		t.Fatalf("unexpected histogram length: %d", len(pair.FirstByteHistogram))
+	}
+	found := false
+	for _, bucket := range pair.FirstByteHistogram {
+		if bucket.UpperBoundMs == 25 && bucket.Count == 1 {
+			found = true
+		}
+		if bucket.UpperBoundMs > 0 && bucket.UpperBoundMs != 25 && bucket.Count != 0 {
+			t.Fatalf("unexpected non-empty bucket: %+v", bucket)
+		}
+	}
+	if !found {
+		t.Fatalf("12ms sample not in 25ms bucket: %+v", pair.FirstByteHistogram)
+	}
 	eventData, err := os.ReadFile(eventFile)
 	if err != nil {
 		t.Fatal(err)

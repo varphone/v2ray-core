@@ -64,6 +64,7 @@ type tunnelClient struct {
 	totalLatencyNs   uint64
 	lastLatencyNs    int64
 	latencyBuffer    []int64
+	latencyHistogram []uint64
 }
 
 func newTunnelClient(ctx context.Context, om outbound.Manager, config *Config) (*tunnelClient, error) {

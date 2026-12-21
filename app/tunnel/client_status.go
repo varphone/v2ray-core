@@ -22,27 +22,28 @@ type ClientStatus struct {
 
 // ClientPairStatus describes one pair instance in a client process.
 type ClientPairStatus struct {
-	PairID           string          `json:"pairId"`
-	NodeID           string          `json:"nodeId"`
-	Outbound         string          `json:"outbound"`
-	ReverseConnected bool            `json:"reverseConnected"`
-	ForwardConnected bool            `json:"forwardConnected"`
-	Reconnects       uint64          `json:"reconnects"`
-	LastError        string          `json:"lastError"`
-	LastErrorAt      string          `json:"lastErrorAt,omitempty"`
-	RecentErrors     []TunnelError   `json:"recentErrors"`
-	ActiveStreams    int64           `json:"activeStreams"`
-	TotalStreams     uint64          `json:"totalStreams"`
-	BytesUp          uint64          `json:"bytesUp"`
-	BytesDown        uint64          `json:"bytesDown"`
-	LastStreamAt     string          `json:"lastStreamAt,omitempty"`
-	FirstByteSamples uint64          `json:"firstByteSamples"`
-	LastFirstByteMs  float64         `json:"lastFirstByteMs,omitempty"`
-	AvgFirstByteMs   float64         `json:"avgFirstByteMs,omitempty"`
-	P50FirstByteMs   float64         `json:"p50FirstByteMs,omitempty"`
-	P95FirstByteMs   float64         `json:"p95FirstByteMs,omitempty"`
-	P99FirstByteMs   float64         `json:"p99FirstByteMs,omitempty"`
-	Expose           []ClientService `json:"expose"`
+	PairID             string          `json:"pairId"`
+	NodeID             string          `json:"nodeId"`
+	Outbound           string          `json:"outbound"`
+	ReverseConnected   bool            `json:"reverseConnected"`
+	ForwardConnected   bool            `json:"forwardConnected"`
+	Reconnects         uint64          `json:"reconnects"`
+	LastError          string          `json:"lastError"`
+	LastErrorAt        string          `json:"lastErrorAt,omitempty"`
+	RecentErrors       []TunnelError   `json:"recentErrors"`
+	ActiveStreams      int64           `json:"activeStreams"`
+	TotalStreams       uint64          `json:"totalStreams"`
+	BytesUp            uint64          `json:"bytesUp"`
+	BytesDown          uint64          `json:"bytesDown"`
+	LastStreamAt       string          `json:"lastStreamAt,omitempty"`
+	FirstByteSamples   uint64          `json:"firstByteSamples"`
+	LastFirstByteMs    float64         `json:"lastFirstByteMs,omitempty"`
+	AvgFirstByteMs     float64         `json:"avgFirstByteMs,omitempty"`
+	P50FirstByteMs     float64         `json:"p50FirstByteMs,omitempty"`
+	P95FirstByteMs     float64         `json:"p95FirstByteMs,omitempty"`
+	P99FirstByteMs     float64         `json:"p99FirstByteMs,omitempty"`
+	FirstByteHistogram []LatencyBucket `json:"firstByteHistogram"`
+	Expose             []ClientService `json:"expose"`
 }
 
 // ClientService describes an exposed service configured on a client.
@@ -52,6 +53,15 @@ type ClientService struct {
 	Network     string `json:"network"`
 	Description string `json:"description,omitempty"`
 }
+
+// LatencyBucket is one first-byte latency histogram bucket.
+type LatencyBucket struct {
+	UpperBoundMs float64 `json:"upperBoundMs,omitempty"`
+	Infinite     bool    `json:"infinite,omitempty"`
+	Count        uint64  `json:"count"`
+}
+
+var firstByteHistogramBoundsMs = []float64{1, 5, 10, 25, 50, 100, 250, 500, 1000, 2500}
 
 // ClientListener describes a local forward listener on a client.
 type ClientListener struct {
@@ -141,6 +151,18 @@ func (c *tunnelClient) recordFirstByte(d time.Duration) {
 	if len(c.latencyBuffer) > 1024 {
 		c.latencyBuffer = c.latencyBuffer[len(c.latencyBuffer)-1024:]
 	}
+	if c.latencyHistogram == nil {
+		c.latencyHistogram = make([]uint64, len(firstByteHistogramBoundsMs)+1)
+	}
+	milliseconds := float64(d.Nanoseconds()) / 1e6
+	bucket := len(firstByteHistogramBoundsMs)
+	for i, bound := range firstByteHistogramBoundsMs {
+		if milliseconds <= bound {
+			bucket = i
+			break
+		}
+	}
+	c.latencyHistogram[bucket]++
 	c.statusMu.Unlock()
 }
 
@@ -186,6 +208,8 @@ func (c *tunnelClient) snapshotStatus() ClientPairStatus {
 	lastLatencyNs := c.lastLatencyNs
 	latencyBuffer := make([]int64, len(c.latencyBuffer))
 	copy(latencyBuffer, c.latencyBuffer)
+	latencyHistogram := make([]uint64, len(c.latencyHistogram))
+	copy(latencyHistogram, c.latencyHistogram)
 	lastErrorAt := c.lastErrorAt
 	lastStreamAt := c.lastStreamAt
 	c.statusMu.Unlock()
@@ -193,6 +217,18 @@ func (c *tunnelClient) snapshotStatus() ClientPairStatus {
 		status.LastFirstByteMs = float64(lastLatencyNs) / 1e6
 		status.AvgFirstByteMs = float64(totalLatencyNs) / float64(latencySamples) / 1e6
 	}
+	for i, bound := range firstByteHistogramBoundsMs {
+		var count uint64
+		if i < len(latencyHistogram) {
+			count = latencyHistogram[i]
+		}
+		status.FirstByteHistogram = append(status.FirstByteHistogram, LatencyBucket{UpperBoundMs: bound, Count: count})
+	}
+	var overflow uint64
+	if len(latencyHistogram) > len(firstByteHistogramBoundsMs) {
+		overflow = latencyHistogram[len(firstByteHistogramBoundsMs)]
+	}
+	status.FirstByteHistogram = append(status.FirstByteHistogram, LatencyBucket{Infinite: true, Count: overflow})
 	if len(latencyBuffer) > 0 {
 		sort.Slice(latencyBuffer, func(i, j int) bool { return latencyBuffer[i] < latencyBuffer[j] })
 		percentile := func(p float64) float64 {
