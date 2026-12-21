@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/v2fly/v2ray-core/v5/common/buf"
+	v2net "github.com/v2fly/v2ray-core/v5/common/net"
 	"github.com/v2fly/v2ray-core/v5/transport"
 	"github.com/v2fly/v2ray-core/v5/transport/pipe"
 )
@@ -143,5 +144,21 @@ func TestUDPFrameRoundTrip(t *testing.T) {
 	payload, err = readUDPFrame(reader)
 	if err != nil || len(payload) != 0 {
 		t.Fatalf("second frame: %q %v", payload, err)
+	}
+}
+
+func TestForwardDispatcherACLRejects(t *testing.T) {
+	server := &tunnelServer{
+		revoked: map[string]bool{},
+		acl: map[string]map[string]bool{
+			revocationKey("p", "n"): {"ssh": true},
+		},
+	}
+	dispatcher := &forwardDispatcher{server: server, pairID: "p", nodeID: "n", maxStreams: 1, active: &atomic.Int32{}}
+	if _, err := dispatcher.Dispatch(context.Background(), v2net.TCPDestination(v2net.DomainAddress("web"), 0)); err == nil {
+		t.Fatal("ACL did not reject unlisted service")
+	}
+	if server.aclRejections.Load() != 1 {
+		t.Fatalf("aclRejections=%d want 1", server.aclRejections.Load())
 	}
 }
