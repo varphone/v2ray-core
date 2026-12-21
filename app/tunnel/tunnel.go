@@ -5,6 +5,7 @@ package tunnel
 import (
 	"context"
 	"strings"
+	"time"
 
 	core "github.com/v2fly/v2ray-core/v5"
 	"github.com/v2fly/v2ray-core/v5/common"
@@ -27,6 +28,11 @@ func init() {
 type Tunnel struct {
 	server  *tunnelServer
 	clients []*tunnelClient
+
+	statusFile      string
+	statusStartedAt time.Time
+	statusStop      chan struct{}
+	statusDone      chan struct{}
 }
 
 func buildClientConfigs(config *Config) ([]*Config, error) {
@@ -81,6 +87,7 @@ func (t *Tunnel) Init(ctx context.Context, config *Config, om outbound.Manager) 
 		t.server = server
 		return nil
 	case "client":
+		t.statusFile = config.StatusFile
 		configs, err := buildClientConfigs(config)
 		if err != nil {
 			return err
@@ -114,12 +121,23 @@ func (t *Tunnel) Start() error {
 			return err
 		}
 	}
+	if t.statusFile != "" {
+		t.statusStartedAt = time.Now()
+		t.statusStop = make(chan struct{})
+		t.statusDone = make(chan struct{})
+		go t.statusLoop()
+	}
 	return nil
 }
 
 func (t *Tunnel) Close() error {
 	if t.server != nil {
 		return t.server.Close()
+	}
+	if t.statusStop != nil {
+		close(t.statusStop)
+		<-t.statusDone
+		t.statusStop = nil
 	}
 	var firstErr error
 	for _, client := range t.clients {

@@ -13,7 +13,7 @@ import (
 
 var CmdTunnelToken = &base.Command{
 	CustomFlags: true,
-	UsageLine:   "{{.Exec}} tunnel-token [-auth-key key] -pair id -node id [-ttl 8760h]",
+	UsageLine:   "{{.Exec}} tunnel-token [-auth-key key] -pair id -node id [-ttl 8760h] [-json]",
 	Short:       "generate a signed tunnel node token",
 	Long: `Generate a signed node token for the generic reverse tunnel feature.
 
@@ -34,14 +34,24 @@ func executeTunnelToken(cmd *base.Command, args []string) {
 	node := cmd.Flag.String("node", "", "")
 	ttl := cmd.Flag.String("ttl", "8760h", "")
 	genKey := cmd.Flag.Bool("gen-key", false, "")
+	jsonOutput := cmd.Flag.Bool("json", false, "")
 	_ = cmd.Flag.Parse(args)
 
 	if *genKey {
 		key := make([]byte, 32)
 		if _, err := rand.Read(key); err != nil {
+			if *jsonOutput {
+				tunnelJSONError(err)
+				return
+			}
 			base.Fatalf("failed to generate auth key: %s", err)
 		}
-		fmt.Println(base64.RawURLEncoding.EncodeToString(key))
+		encoded := base64.RawURLEncoding.EncodeToString(key)
+		if *jsonOutput {
+			tunnelJSONPrint(map[string]interface{}{"ok": true, "authKey": encoded})
+			return
+		}
+		fmt.Println(encoded)
 		return
 	}
 
@@ -55,6 +65,10 @@ func executeTunnelToken(cmd *base.Command, args []string) {
 	}
 	key, err := tunnel.DecodeAuthKey(authKey)
 	if err != nil {
+		if *jsonOutput {
+			tunnelJSONError(err)
+			return
+		}
 		base.Fatalf("%s", err)
 	}
 	payload := tunnel.TokenPayload{
@@ -64,13 +78,29 @@ func executeTunnelToken(cmd *base.Command, args []string) {
 	if *ttl != "" && *ttl != "0" {
 		duration, err := time.ParseDuration(*ttl)
 		if err != nil {
+			if *jsonOutput {
+				tunnelJSONError(err)
+				return
+			}
 			base.Fatalf("invalid ttl: %s", err)
 		}
 		payload.ExpiresAt = time.Now().Add(duration).Unix()
 	}
 	token, err := tunnel.SignToken(key, payload)
 	if err != nil {
+		if *jsonOutput {
+			tunnelJSONError(err)
+			return
+		}
 		base.Fatalf("%s", err)
+	}
+	if *jsonOutput {
+		out := map[string]interface{}{"ok": true, "pairId": *pair, "nodeId": *node, "token": token}
+		if payload.ExpiresAt > 0 {
+			out["expiresAt"] = time.Unix(payload.ExpiresAt, 0).UTC().Format(time.RFC3339)
+		}
+		tunnelJSONPrint(out)
+		return
 	}
 	fmt.Println(token)
 }

@@ -1,0 +1,60 @@
+package tunnel
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestClientStatusSnapshotAndWrite(t *testing.T) {
+	key := bytes.Repeat([]byte{0x71}, 32)
+	token, err := SignToken(key, TokenPayload{PairID: "pair-a", NodeID: "node-1", ExpiresAt: time.Now().Add(time.Hour).Unix()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &tunnelClient{
+		cfg: &Config{Pair: token, Outbound: "tunnel-out"},
+		expose: map[string]exposeEntry{
+			"ssh": {name: "ssh", target: "127.0.0.1:22", network: "tcp"},
+		},
+		forwards: []forwardEntry{
+			{name: "web", service: "web", listen: "127.0.0.1:18080", peer: "other", network: "tcp"},
+		},
+	}
+	client.setChannelConnected(channelReverse, true)
+	client.setChannelConnected(channelForward, true)
+	client.recordReconnect()
+	client.recordClientError("forward", os.ErrNotExist)
+	dir := t.TempDir()
+	statusFile := filepath.Join(dir, "status.json")
+	tunnelApp := &Tunnel{clients: []*tunnelClient{client}, statusFile: statusFile, statusStartedAt: time.Now()}
+	tunnelApp.writeClientStatus()
+	data, err := os.ReadFile(statusFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), token) {
+		t.Fatal("client status leaked pair token")
+	}
+	var status ClientStatus
+	if err := json.Unmarshal(data, &status); err != nil {
+		t.Fatal(err)
+	}
+	if status.Role != "client" || len(status.Pairs) != 1 || len(status.Listeners) != 1 {
+		t.Fatalf("unexpected status: %+v", status)
+	}
+	pair := status.Pairs[0]
+	if pair.PairID != "pair-a" || pair.NodeID != "node-1" || !pair.ReverseConnected || !pair.ForwardConnected || pair.Reconnects != 1 {
+		t.Fatalf("unexpected pair status: %+v", pair)
+	}
+	if pair.LastError == "" || len(pair.Expose) != 1 || pair.Expose[0].Target != "127.0.0.1:22" {
+		t.Fatalf("unexpected pair metadata: %+v", pair)
+	}
+	if status.Listeners[0].Listen != "127.0.0.1:18080" || status.Listeners[0].Peer != "other" {
+		t.Fatalf("unexpected listener: %+v", status.Listeners[0])
+	}
+}

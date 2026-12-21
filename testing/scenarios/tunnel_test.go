@@ -492,11 +492,13 @@ func TestTunnelMultiplePairsInOneClientProcess(t *testing.T) {
 	forwardC := tcp.PickPort()
 
 	serverConfig := newTunnelScenarioServerConfig(tunnelID.String(), 0, tunnelPort, authKey)
+	statusFile := filepath.Join(t.TempDir(), "client-status.json")
 	multiClient := &core.Config{
 		App: []*anypb.Any{
 			serial.ToTypedMessage(&tunnel.Config{
-				Role:     "client",
-				Outbound: "tunnel-out",
+				Role:       "client",
+				Outbound:   "tunnel-out",
+				StatusFile: statusFile,
 				Pairs: []*tunnel.PairConfig{
 					{Pair: tokenM1, Forwards: []*tunnel.ForwardConfig{{Name: "to-b", Service: "svc-b", Listen: "127.0.0.1:" + forwardB.String(), Network: "tcp"}}},
 					{Pair: tokenM2, Forwards: []*tunnel.ForwardConfig{{Name: "to-c", Service: "svc-c", Listen: "127.0.0.1:" + forwardC.String(), Network: "tcp"}}},
@@ -529,4 +531,29 @@ func TestTunnelMultiplePairsInOneClientProcess(t *testing.T) {
 
 	waitTunnelConnection(t, forwardB, "B")
 	waitTunnelConnection(t, forwardC, "C")
+
+	deadline := time.Now().Add(8 * time.Second)
+	for {
+		data, err := os.ReadFile(statusFile)
+		if err == nil {
+			var status struct {
+				Role  string `json:"role"`
+				Pairs []struct {
+					PairID           string `json:"pairId"`
+					NodeID           string `json:"nodeId"`
+					ForwardConnected bool   `json:"forwardConnected"`
+				} `json:"pairs"`
+				Listeners []struct {
+					Listen string `json:"listen"`
+				} `json:"listeners"`
+			}
+			if json.Unmarshal(data, &status) == nil && status.Role == "client" && len(status.Pairs) == 2 && status.Pairs[0].ForwardConnected && status.Pairs[1].ForwardConnected && len(status.Listeners) == 2 {
+				return
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("client status did not report two connected pairs: %s", string(data))
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
 }

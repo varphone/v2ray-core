@@ -45,6 +45,13 @@ type tunnelClient struct {
 	udpListeners  []*stdnet.UDPConn
 	wg            sync.WaitGroup
 	closeOnce     sync.Once
+
+	statusMu         sync.Mutex
+	reverseConnected bool
+	forwardConnected bool
+	reconnects       uint64
+	lastError        string
+	lastErrorAt      time.Time
 }
 
 func newTunnelClient(ctx context.Context, om outbound.Manager, config *Config) (*tunnelClient, error) {
@@ -261,6 +268,8 @@ func (c *tunnelClient) reverseLoop() {
 		link, err := c.openChannel(channelReverse)
 		if err != nil {
 			newError("tunnel reverse channel failed").Base(err).AtWarning().WriteToLog()
+			c.recordClientError("reverse", err)
+			c.recordReconnect()
 			if !c.sleep(backoff) {
 				return
 			}
@@ -270,6 +279,8 @@ func (c *tunnelClient) reverseLoop() {
 		worker, err := mux.NewServerWorker(c.ctx, &tunnelExposeDispatcher{client: c}, link)
 		if err != nil {
 			newError("failed to start tunnel reverse worker").Base(err).AtWarning().WriteToLog()
+			c.recordClientError("reverse", err)
+			c.recordReconnect()
 			closeLink(link)
 			if !c.sleep(backoff) {
 				return
@@ -278,10 +289,13 @@ func (c *tunnelClient) reverseLoop() {
 			continue
 		}
 		backoff = time.Second
+		c.setChannelConnected(channelReverse, true)
 		c.waitWorker(link, worker.Closed)
+		c.setChannelConnected(channelReverse, false)
 		if c.ctx.Err() != nil {
 			return
 		}
+		c.recordReconnect()
 		if !c.sleep(backoff) {
 			return
 		}
@@ -310,6 +324,8 @@ func (c *tunnelClient) forwardLoop() {
 		link, err := c.openChannel(channelForward)
 		if err != nil {
 			newError("tunnel forward channel failed").Base(err).AtWarning().WriteToLog()
+			c.recordClientError("forward", err)
+			c.recordReconnect()
 			if !c.sleep(backoff) {
 				return
 			}
@@ -319,6 +335,8 @@ func (c *tunnelClient) forwardLoop() {
 		worker, err := mux.NewClientWorker(*link, mux.ClientStrategy{DisableIdleClose: true})
 		if err != nil {
 			newError("failed to start tunnel forward worker").Base(err).AtWarning().WriteToLog()
+			c.recordClientError("forward", err)
+			c.recordReconnect()
 			closeLink(link)
 			if !c.sleep(backoff) {
 				return
@@ -328,12 +346,15 @@ func (c *tunnelClient) forwardLoop() {
 		}
 		backoff = time.Second
 		c.setForwardWorker(worker)
+		c.setChannelConnected(channelForward, true)
 		c.waitWorker(link, worker.Closed)
+		c.setChannelConnected(channelForward, false)
 		c.setForwardWorker(nil)
 		_ = worker.Close()
 		if c.ctx.Err() != nil {
 			return
 		}
+		c.recordReconnect()
 		if !c.sleep(backoff) {
 			return
 		}

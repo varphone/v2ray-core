@@ -153,3 +153,85 @@ func TestGenerateMultiPairValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestGenerateConfigsDetailedReconcile(t *testing.T) {
+	key := bytes.Repeat([]byte{0x77}, 32)
+	now := time.Unix(1700000000, 0)
+	spec := &ConfigSpec{Devices: []DeviceSpec{
+		{
+			Device: "gateway-a",
+			PairID: "pair-1", NodeID: "node-1",
+			Expose:   []ConfigExposeSpec{{Name: "ssh", Target: "127.0.0.1:22"}},
+			Forwards: []ConfigForwardSpec{{Name: "web", Service: "web", Listen: "127.0.0.1:18081"}},
+		},
+		{
+			Device: "gateway-a",
+			PairID: "pair-2", NodeID: "node-2",
+			Forwards: []ConfigForwardSpec{{Name: "ssh", Service: "ssh", Listen: "127.0.0.1:18082"}},
+		},
+	}}
+	opts := ConfigGenerationOptions{
+		AuthKey: key, TunnelUUID: "tunnel-uuid", Server: "example.com", Port: 443, Path: "/tunnel", TTL: "2h", Now: now,
+		StatusFile: "/run/v2ray/tunnel-status.json",
+	}
+	first, err := GenerateConfigsDetailed(spec, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range first.Devices {
+		if file.Action != "create" {
+			t.Fatalf("first action = %s, want create", file.Action)
+		}
+	}
+	if first.Devices[0].File != "gateway-a.json" || len(first.Devices[0].Pairs) != 2 {
+		t.Fatalf("unexpected devices: %+v", first.Devices)
+	}
+	if len(first.Devices[0].Listeners) != 3 {
+		t.Fatalf("got %d listeners, want 3", len(first.Devices[0].Listeners))
+	}
+	manifestData, err := json.Marshal(first.Manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]interface{}
+	if err := json.Unmarshal(first.Files["gateway-a.json"], &doc); err != nil {
+		t.Fatal(err)
+	}
+	pairs := doc["tunnel"].(map[string]interface{})["pairs"].([]interface{})
+	firstToken := pairs[0].(map[string]interface{})["pair"].(string)
+	if strings.Contains(string(manifestData), firstToken) {
+		t.Fatal("manifest leaked a pair token")
+	}
+	if doc["tunnel"].(map[string]interface{})["statusFile"] != "/run/v2ray/tunnel-status.json" {
+		t.Fatal("statusFile missing from generated config")
+	}
+
+	opts.Now = now.Add(time.Hour)
+	opts.ExistingFiles = first.Files
+	opts.ExistingTokens = ExtractExistingTokens(first.Files, key, opts.Now)
+	second, err := GenerateConfigsDetailed(spec, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.Devices[0].Action != "unchanged" {
+		t.Fatalf("reconcile action = %s, want unchanged", second.Devices[0].Action)
+	}
+	if !second.Devices[0].Pairs[0].TokenReused || !second.Devices[0].Pairs[1].TokenReused {
+		t.Fatal("reconcile did not reuse existing tokens")
+	}
+	if !bytes.Equal(first.Files["gateway-a.json"], second.Files["gateway-a.json"]) {
+		t.Fatal("reconcile changed unchanged config")
+	}
+
+	spec.Devices[0].Forwards = append(spec.Devices[0].Forwards, ConfigForwardSpec{Name: "extra", Service: "dns", Listen: "127.0.0.1:18083"})
+	third, err := GenerateConfigsDetailed(spec, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if third.Devices[0].Action != "update" {
+		t.Fatalf("changed reconcile action = %s, want update", third.Devices[0].Action)
+	}
+	if !third.Devices[0].Pairs[0].TokenReused {
+		t.Fatal("changed reconcile rotated unchanged pair token")
+	}
+}

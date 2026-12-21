@@ -6,6 +6,9 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
+	"strings"
+	"time"
 
 	"github.com/v2fly/v2ray-core/v5/app/tunnel"
 	"github.com/v2fly/v2ray-core/v5/main/commands/base"
@@ -13,7 +16,7 @@ import (
 
 var CmdTunnelConfig = &base.Command{
 	CustomFlags: true,
-	UsageLine:   "{{.Exec}} tunnel-config [-spec file] [-out dir] [-auth-key key] [-tunnel-uuid uuid] [-server host] [-port 443] [-path /tunnel] [-ttl 8760h] [-force]",
+	UsageLine:   "{{.Exec}} tunnel-config [-spec file] [-out dir] [-auth-key key] [-tunnel-uuid uuid] [-server host] [-port 443] [-path /tunnel] [-ttl 8760h] [-status-file file] [-force] [-dry-run] [-reconcile] [-json]",
 	Short:       "generate batch tunnel client configurations",
 	Long: `Generate one ready-to-use client configuration per device from a JSON spec.
 
@@ -23,8 +26,20 @@ the tunnel outbound and do not include the normal proxy credentials.
 Existing output files are not overwritten unless -force is set. Entries with the
 same optional "device" field are grouped into one multi-pair client config;
 entries without "device" remain standalone pair-node configs.
+
+Use -dry-run to plan without writing, -reconcile to reuse existing valid
+tokens and update only changed configs, and -json for machine-readable
+output. A secret-free manifest.json is written next to generated configs.
 `,
 	Run: executeTunnelConfig,
+}
+
+type tunnelConfigFileOutput struct {
+	File      string                     `json:"file"`
+	Path      string                     `json:"path"`
+	Action    string                     `json:"action"`
+	Pairs     []tunnel.GeneratedPairInfo `json:"pairs"`
+	Listeners []tunnel.ManifestListener  `json:"listeners"`
 }
 
 func executeTunnelConfig(cmd *base.Command, args []string) {
@@ -36,8 +51,21 @@ func executeTunnelConfig(cmd *base.Command, args []string) {
 	port := cmd.Flag.Int("port", 443, "")
 	path := cmd.Flag.String("path", "/tunnel", "")
 	ttl := cmd.Flag.String("ttl", "8760h", "")
+	statusFile := cmd.Flag.String("status-file", "/run/v2ray/tunnel-status.json", "")
 	force := cmd.Flag.Bool("force", false, "")
+	dryRun := cmd.Flag.Bool("dry-run", false, "")
+	reconcile := cmd.Flag.Bool("reconcile", false, "")
+	jsonOutput := cmd.Flag.Bool("json", false, "")
 	_ = cmd.Flag.Parse(args)
+
+	fail := func(format string, a ...interface{}) {
+		err := fmt.Errorf(format, a...)
+		if *jsonOutput {
+			tunnelJSONError(err)
+		} else {
+			base.Fatalf("%s", err)
+		}
+	}
 
 	authKey := *authKeyFlag
 	if authKey == "" {
@@ -53,7 +81,8 @@ func executeTunnelConfig(cmd *base.Command, args []string) {
 	}
 	key, err := tunnel.DecodeAuthKey(authKey)
 	if err != nil {
-		base.Fatalf("%s", err)
+		fail("%s", err)
+		return
 	}
 
 	var specData []byte
@@ -63,36 +92,145 @@ func executeTunnelConfig(cmd *base.Command, args []string) {
 		specData, err = os.ReadFile(*specPath)
 	}
 	if err != nil {
-		base.Fatalf("failed to read spec: %s", err)
+		fail("failed to read spec: %s", err)
+		return
 	}
 	var spec tunnel.ConfigSpec
 	if err := json.Unmarshal(specData, &spec); err != nil {
-		base.Fatalf("failed to parse spec: %s", err)
+		fail("failed to parse spec: %s", err)
+		return
 	}
-	files, err := tunnel.GenerateConfigs(&spec, tunnel.ConfigGenerationOptions{
-		AuthKey:    key,
-		TunnelUUID: tunnelUUID,
-		Server:     *server,
-		Port:       *port,
-		Path:       *path,
-		TTL:        *ttl,
+
+	existingFiles := make(map[string][]byte)
+	entries, err := os.ReadDir(*outDir)
+	if err != nil && !os.IsNotExist(err) {
+		fail("failed to read output directory: %s", err)
+		return
+	}
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") || entry.Name() == "manifest.json" {
+			continue
+		}
+		data, readErr := os.ReadFile(filepath.Join(*outDir, entry.Name()))
+		if readErr != nil {
+			fail("failed to read existing config %s: %s", entry.Name(), readErr)
+			return
+		}
+		existingFiles[entry.Name()] = data
+	}
+	var existingTokens map[string]string
+	if *reconcile {
+		existingTokens = tunnel.ExtractExistingTokens(existingFiles, key, time.Now())
+	}
+
+	result, err := tunnel.GenerateConfigsDetailed(&spec, tunnel.ConfigGenerationOptions{
+		AuthKey:        key,
+		TunnelUUID:     tunnelUUID,
+		Server:         *server,
+		Port:           *port,
+		Path:           *path,
+		TTL:            *ttl,
+		StatusFile:     *statusFile,
+		ExistingTokens: existingTokens,
+		ExistingFiles:  existingFiles,
 	})
 	if err != nil {
-		base.Fatalf("%s", err)
+		fail("%s", err)
+		return
 	}
-	if err := os.MkdirAll(*outDir, 0755); err != nil {
-		base.Fatalf("failed to create output directory: %s", err)
+
+	files := make([]tunnelConfigFileOutput, 0, len(result.Devices))
+	conflicts := make([]string, 0)
+	for _, device := range result.Devices {
+		file := tunnelConfigFileOutput{
+			File:      device.File,
+			Path:      filepath.Join(*outDir, device.File),
+			Action:    device.Action,
+			Pairs:     device.Pairs,
+			Listeners: device.Listeners,
+		}
+		files = append(files, file)
+		if !*force && !*reconcile && device.Action != "create" {
+			conflicts = append(conflicts, device.File)
+		}
 	}
-	for name, data := range files {
-		path := filepath.Join(*outDir, name)
-		if !*force {
-			if _, err := os.Stat(path); err == nil {
-				base.Fatalf("output file exists (use -force to overwrite): %s", path)
+	sort.Slice(files, func(i, j int) bool { return files[i].File < files[j].File })
+	canApply := len(conflicts) == 0
+
+	manifestPath := filepath.Join(*outDir, "manifest.json")
+	if !*dryRun {
+		if !canApply {
+			fail("output files exist (use -force or -reconcile): %s", strings.Join(conflicts, ", "))
+			return
+		}
+		if err := os.MkdirAll(*outDir, 0755); err != nil {
+			fail("failed to create output directory: %s", err)
+			return
+		}
+		for _, device := range result.Devices {
+			if *reconcile && device.Action == "unchanged" {
+				continue
 			}
+			path := filepath.Join(*outDir, device.File)
+			if err := os.WriteFile(path, result.Files[device.File], 0600); err != nil {
+				fail("failed to write %s: %s", path, err)
+				return
+			}
+			_ = os.Chmod(path, 0600)
 		}
-		if err := os.WriteFile(path, data, 0600); err != nil {
-			base.Fatalf("failed to write %s: %s", path, err)
+		manifestData, err := json.MarshalIndent(result.Manifest, "", "  ")
+		if err != nil {
+			fail("failed to encode manifest: %s", err)
+			return
 		}
-		fmt.Println(path)
+		manifestData = append(manifestData, '\n')
+		if err := os.WriteFile(manifestPath, manifestData, 0644); err != nil {
+			fail("failed to write manifest: %s", err)
+			return
+		}
+		_ = os.Chmod(manifestPath, 0644)
+	}
+
+	if *jsonOutput {
+		envelope := map[string]interface{}{
+			"ok":           true,
+			"dryRun":       *dryRun,
+			"reconcile":    *reconcile,
+			"force":        *force,
+			"outDir":       *outDir,
+			"manifestPath": manifestPath,
+			"canApply":     canApply,
+			"conflicts":    conflicts,
+			"files":        files,
+			"manifest":     result.Manifest,
+		}
+		data, _ := json.MarshalIndent(envelope, "", "  ")
+		fmt.Println(string(data))
+		return
+	}
+	for _, file := range files {
+		if *dryRun {
+			if *force || *reconcile {
+				fmt.Printf("%s %s\n", file.Action, file.Path)
+			} else if file.Action == "create" {
+				fmt.Printf("create %s\n", file.Path)
+			} else {
+				fmt.Printf("conflict %s\n", file.Path)
+			}
+			continue
+		}
+		if *reconcile && file.Action == "unchanged" {
+			fmt.Printf("unchanged %s\n", file.Path)
+			continue
+		}
+		fmt.Println(file.Path)
+	}
+	if *dryRun {
+		fmt.Printf("manifest %s\n", manifestPath)
+		if !canApply && !*reconcile && !*force {
+			fmt.Fprintf(os.Stderr, "conflicts: %s\n", strings.Join(conflicts, ", "))
+		}
+	} else {
+		fmt.Println(manifestPath)
 	}
 }

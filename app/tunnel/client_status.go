@@ -1,0 +1,181 @@
+package tunnel
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// ClientStatus is the machine-readable state file written by a tunnel client.
+type ClientStatus struct {
+	Version   int                `json:"version"`
+	Role      string             `json:"role"`
+	StartedAt string             `json:"startedAt"`
+	UpdatedAt string             `json:"updatedAt"`
+	Pairs     []ClientPairStatus `json:"pairs"`
+	Listeners []ClientListener   `json:"listeners"`
+}
+
+// ClientPairStatus describes one pair instance in a client process.
+type ClientPairStatus struct {
+	PairID           string          `json:"pairId"`
+	NodeID           string          `json:"nodeId"`
+	Outbound         string          `json:"outbound"`
+	ReverseConnected bool            `json:"reverseConnected"`
+	ForwardConnected bool            `json:"forwardConnected"`
+	Reconnects       uint64          `json:"reconnects"`
+	LastError        string          `json:"lastError"`
+	LastErrorAt      string          `json:"lastErrorAt,omitempty"`
+	Expose           []ClientService `json:"expose"`
+}
+
+// ClientService describes an exposed service configured on a client.
+type ClientService struct {
+	Name    string `json:"name"`
+	Target  string `json:"target"`
+	Network string `json:"network"`
+}
+
+// ClientListener describes a local forward listener on a client.
+type ClientListener struct {
+	PairID  string `json:"pairId"`
+	NodeID  string `json:"nodeId"`
+	Name    string `json:"name"`
+	Service string `json:"service"`
+	Peer    string `json:"peer,omitempty"`
+	Network string `json:"network"`
+	Listen  string `json:"listen"`
+}
+
+func decodeTokenIdentity(token string) (string, string) {
+	parts := strings.Split(token, ".")
+	if len(parts) != 2 {
+		return "", ""
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(parts[0])
+	if err != nil {
+		return "", ""
+	}
+	var payload TokenPayload
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		return "", ""
+	}
+	if !ValidateName(payload.PairID) || !ValidateName(payload.NodeID) {
+		return "", ""
+	}
+	return payload.PairID, payload.NodeID
+}
+
+func (c *tunnelClient) setChannelConnected(channel byte, connected bool) {
+	c.statusMu.Lock()
+	defer c.statusMu.Unlock()
+	switch channel {
+	case channelReverse:
+		c.reverseConnected = connected
+	case channelForward:
+		c.forwardConnected = connected
+	}
+}
+
+func (c *tunnelClient) recordClientError(channel string, err error) {
+	if err == nil {
+		return
+	}
+	c.statusMu.Lock()
+	defer c.statusMu.Unlock()
+	c.lastError = channel + ": " + err.Error()
+	c.lastErrorAt = time.Now()
+}
+
+func (c *tunnelClient) recordReconnect() {
+	c.statusMu.Lock()
+	c.reconnects++
+	c.statusMu.Unlock()
+}
+
+func (c *tunnelClient) snapshotStatus() ClientPairStatus {
+	c.statusMu.Lock()
+	status := ClientPairStatus{
+		ReverseConnected: c.reverseConnected,
+		ForwardConnected: c.forwardConnected,
+		Reconnects:       c.reconnects,
+		LastError:        c.lastError,
+	}
+	lastErrorAt := c.lastErrorAt
+	c.statusMu.Unlock()
+	status.PairID, status.NodeID = decodeTokenIdentity(c.cfg.Pair)
+	status.Outbound = c.cfg.Outbound
+	if !lastErrorAt.IsZero() {
+		status.LastErrorAt = lastErrorAt.UTC().Format(time.RFC3339)
+	}
+	status.Expose = make([]ClientService, 0, len(c.expose))
+	for _, entry := range c.expose {
+		status.Expose = append(status.Expose, ClientService{Name: entry.name, Target: entry.target, Network: entry.network})
+	}
+	return status
+}
+
+func (c *tunnelClient) listenerStatuses() []ClientListener {
+	pairID, nodeID := decodeTokenIdentity(c.cfg.Pair)
+	listeners := make([]ClientListener, 0, len(c.forwards))
+	for _, entry := range c.forwards {
+		listeners = append(listeners, ClientListener{
+			PairID: pairID, NodeID: nodeID, Name: entry.name, Service: entry.service, Peer: entry.peer, Network: entry.network, Listen: entry.listen,
+		})
+	}
+	return listeners
+}
+
+func (t *Tunnel) writeClientStatus() {
+	if t.statusFile == "" {
+		return
+	}
+	now := time.Now()
+	status := ClientStatus{
+		Version:   1,
+		Role:      "client",
+		StartedAt: t.statusStartedAt.UTC().Format(time.RFC3339),
+		UpdatedAt: now.UTC().Format(time.RFC3339),
+		Pairs:     make([]ClientPairStatus, 0, len(t.clients)),
+		Listeners: make([]ClientListener, 0),
+	}
+	for _, client := range t.clients {
+		status.Pairs = append(status.Pairs, client.snapshotStatus())
+		status.Listeners = append(status.Listeners, client.listenerStatuses()...)
+	}
+	data, err := json.MarshalIndent(status, "", "  ")
+	if err != nil {
+		return
+	}
+	data = append(data, '\n')
+	dir := filepath.Dir(t.statusFile)
+	if dir != "." {
+		_ = os.MkdirAll(dir, 0755)
+	}
+	tmp := t.statusFile + ".tmp"
+	if err := os.WriteFile(tmp, data, 0600); err != nil {
+		return
+	}
+	if err := os.Rename(tmp, t.statusFile); err != nil {
+		_ = os.Remove(tmp)
+	}
+}
+
+func (t *Tunnel) statusLoop() {
+	defer close(t.statusDone)
+	t.writeClientStatus()
+	ticker := time.NewTicker(2 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ticker.C:
+			t.writeClientStatus()
+		case <-t.statusStop:
+			t.writeClientStatus()
+			return
+		}
+	}
+}

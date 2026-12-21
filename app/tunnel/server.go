@@ -349,6 +349,8 @@ func (s *tunnelServer) writeStatus() {
 	s.access.Unlock()
 
 	status := map[string]interface{}{
+		"version":         1,
+		"role":            "server",
 		"startedAt":       s.startedAt.UTC().Format(time.RFC3339),
 		"updatedAt":       now.UTC().Format(time.RFC3339),
 		"pairs":           pairs,

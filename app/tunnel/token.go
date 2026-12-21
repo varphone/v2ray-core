@@ -75,6 +75,27 @@ func SignToken(key []byte, payload TokenPayload) (string, error) {
 	return base64.RawURLEncoding.EncodeToString(raw) + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil)), nil
 }
 
+// InspectToken decodes a token payload without verifying its signature or expiry.
+// It is only for diagnostics and status display; never use it for authorization.
+func InspectToken(token string) (*TokenPayload, error) {
+	parts := strings.Split(token, ".")
+	if len(parts) != 2 {
+		return nil, newError("malformed pair token")
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(parts[0])
+	if err != nil {
+		return nil, newError("malformed pair token payload")
+	}
+	var payload TokenPayload
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		return nil, newError("invalid pair token payload").Base(err)
+	}
+	if payload.Version != tokenVersion || !ValidateName(payload.PairID) || !ValidateName(payload.NodeID) {
+		return nil, newError("invalid pair token")
+	}
+	return &payload, nil
+}
+
 // VerifyToken validates the signature and expiry of a node token.
 func VerifyToken(key []byte, token string, now time.Time) (*TokenPayload, error) {
 	parts := strings.Split(token, ".")
