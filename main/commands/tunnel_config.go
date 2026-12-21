@@ -20,7 +20,9 @@ var CmdTunnelConfig = &base.Command{
 The auth key can also be supplied through V2RAY_TUNNEL_AUTH_KEY and the
 tunnel UUID through V2RAY_TUNNEL_UUID. Generated configs contain only
 the tunnel outbound and do not include the normal proxy credentials.
-Existing output files are not overwritten unless -force is set.
+Existing output files are not overwritten unless -force is set. Entries with the
+same optional "device" field are grouped into one multi-pair client config;
+entries without "device" remain standalone pair-node configs.
 `,
 	Run: executeTunnelConfig,
 }

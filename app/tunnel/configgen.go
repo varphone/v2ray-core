@@ -2,13 +2,14 @@ package tunnel
 
 import (
 	"encoding/json"
-	"fmt"
 	"net"
 	"time"
 )
 
-// DeviceSpec describes one client device in an offline configuration batch.
+// DeviceSpec describes one client device or one pair entry. Set Device to
+// group multiple pair entries into a single multi-pair client config.
 type DeviceSpec struct {
+	Device   string              `json:"device,omitempty"`
 	PairID   string              `json:"pairId"`
 	NodeID   string              `json:"nodeId"`
 	TTL      string              `json:"ttl,omitempty"`
@@ -52,6 +53,12 @@ type generatedConfig struct {
 	Tunnel    map[string]interface{}   `json:"tunnel"`
 }
 
+type builtPair struct {
+	token    string
+	expose   []map[string]interface{}
+	forwards []map[string]interface{}
+}
+
 func parseTTL(ttl string, now time.Time) (int64, error) {
 	if ttl == "" || ttl == "0" {
 		return 0, nil
@@ -64,6 +71,110 @@ func parseTTL(ttl string, now time.Time) (int64, error) {
 		return 0, newError("ttl must be positive")
 	}
 	return now.Add(d).Unix(), nil
+}
+
+func buildOutbound(opts ConfigGenerationOptions) map[string]interface{} {
+	return map[string]interface{}{
+		"tag":      "tunnel-out",
+		"protocol": "vmess",
+		"settings": map[string]interface{}{
+			"vnext": []map[string]interface{}{{
+				"address": opts.Server,
+				"port":    opts.Port,
+				"users": []map[string]interface{}{{
+					"id":      opts.TunnelUUID,
+					"alterId": 0,
+				}},
+			}},
+		},
+		"streamSettings": map[string]interface{}{
+			"network":  "ws",
+			"security": "tls",
+			"tlsSettings": map[string]interface{}{
+				"serverName":    opts.Server,
+				"allowInsecure": false,
+			},
+			"wsSettings": map[string]interface{}{"path": opts.Path},
+		},
+		"mux": map[string]interface{}{"enabled": false},
+	}
+}
+
+func buildPairEntry(device DeviceSpec, opts ConfigGenerationOptions, seenTokens map[string]bool, seenListen map[string]bool) (*builtPair, string, error) {
+	if !ValidateName(device.PairID) || !ValidateName(device.NodeID) {
+		return nil, "", newError("invalid pairId or nodeId")
+	}
+	key := device.PairID + "/" + device.NodeID
+	if seenTokens[key] {
+		return nil, "", newError("duplicate pair node: ", key)
+	}
+	seenTokens[key] = true
+	if len(device.Expose) == 0 && len(device.Forwards) == 0 {
+		return nil, "", newError("pair must configure expose or forwards: ", key)
+	}
+	ttl := device.TTL
+	if ttl == "" {
+		ttl = opts.TTL
+	}
+	expires, err := parseTTL(ttl, opts.Now)
+	if err != nil {
+		return nil, "", newError("pair ", key).Base(err)
+	}
+	token, err := SignToken(opts.AuthKey, TokenPayload{
+		PairID:    device.PairID,
+		NodeID:    device.NodeID,
+		ExpiresAt: expires,
+	})
+	if err != nil {
+		return nil, "", err
+	}
+
+	expose := make([]map[string]interface{}, 0, len(device.Expose))
+	for _, e := range device.Expose {
+		if !ValidateServiceName(e.Name) {
+			return nil, "", newError("invalid expose name: ", e.Name)
+		}
+		if _, _, err := net.SplitHostPort(e.Target); err != nil {
+			return nil, "", newError("invalid expose target: ", e.Target).Base(err)
+		}
+		network := e.Network
+		if network == "" {
+			network = "tcp"
+		}
+		if network != "tcp" && network != "udp" {
+			return nil, "", newError("unsupported expose network: ", network)
+		}
+		expose = append(expose, map[string]interface{}{"name": e.Name, "target": e.Target, "network": network})
+	}
+	forwards := make([]map[string]interface{}, 0, len(device.Forwards))
+	for _, f := range device.Forwards {
+		if !ValidateServiceName(f.Service) {
+			return nil, "", newError("invalid forward service: ", f.Service)
+		}
+		if f.Peer != "" && !ValidateName(f.Peer) {
+			return nil, "", newError("invalid forward peer: ", f.Peer)
+		}
+		if _, _, err := net.SplitHostPort(f.Listen); err != nil {
+			return nil, "", newError("invalid forward listen: ", f.Listen).Base(err)
+		}
+		if seenListen[f.Listen] {
+			return nil, "", newError("duplicate forward listen: ", f.Listen)
+		}
+		seenListen[f.Listen] = true
+		network := f.Network
+		if network == "" {
+			network = "tcp"
+		}
+		if network != "tcp" && network != "udp" {
+			return nil, "", newError("unsupported forward network: ", network)
+		}
+		item := map[string]interface{}{"name": f.Name, "service": f.Service, "listen": f.Listen, "network": network}
+		if f.Peer != "" {
+			item["peer"] = f.Peer
+		}
+		forwards = append(forwards, item)
+	}
+	return &builtPair{token: token, expose: expose, forwards: forwards}, key, nil
 }
 
 // GenerateConfigs returns ready-to-write client configuration documents keyed by filename.
@@ -93,124 +204,83 @@ func GenerateConfigs(spec *ConfigSpec, opts ConfigGenerationOptions) (map[string
 		opts.Now = time.Now()
 	}
 
-	seen := make(map[string]bool)
+	seenTokens := make(map[string]bool)
 	files := make(map[string][]byte)
+	usedFiles := make(map[string]bool)
+	groups := make(map[string][]DeviceSpec)
+	var groupOrder []string
+	var standalone []DeviceSpec
 	for _, device := range spec.Devices {
-		if !ValidateName(device.PairID) || !ValidateName(device.NodeID) {
-			return nil, newError("invalid pairId or nodeId")
+		if device.Device != "" {
+			if !ValidateName(device.Device) {
+				return nil, newError("invalid device name: ", device.Device)
+			}
+			if _, found := groups[device.Device]; !found {
+				groupOrder = append(groupOrder, device.Device)
+			}
+			groups[device.Device] = append(groups[device.Device], device)
+		} else {
+			standalone = append(standalone, device)
 		}
-		key := device.PairID + "/" + device.NodeID
-		if seen[key] {
-			return nil, newError("duplicate device: ", key)
-		}
-		seen[key] = true
-		if len(device.Expose) == 0 && len(device.Forwards) == 0 {
-			return nil, newError("device must configure expose or forwards: ", key)
-		}
-		ttl := device.TTL
-		if ttl == "" {
-			ttl = opts.TTL
-		}
-		expires, err := parseTTL(ttl, opts.Now)
-		if err != nil {
-			return nil, newError("device ", key).Base(err)
-		}
-		token, err := SignToken(opts.AuthKey, TokenPayload{
-			PairID:    device.PairID,
-			NodeID:    device.NodeID,
-			ExpiresAt: expires,
-		})
-		if err != nil {
-			return nil, err
-		}
+	}
 
-		expose := make([]map[string]interface{}, 0, len(device.Expose))
-		for _, e := range device.Expose {
-			if !ValidateServiceName(e.Name) {
-				return nil, newError("invalid expose name: ", e.Name)
-			}
-			if _, _, err := net.SplitHostPort(e.Target); err != nil {
-				return nil, newError("invalid expose target: ", e.Target).Base(err)
-			}
-			network := e.Network
-			if network == "" {
-				network = "tcp"
-			}
-			if network != "tcp" && network != "udp" {
-				return nil, newError("unsupported expose network: ", network)
-			}
-			expose = append(expose, map[string]interface{}{"name": e.Name, "target": e.Target, "network": network})
+	writeConfig := func(filename string, tunnelConfig map[string]interface{}) error {
+		if usedFiles[filename] {
+			return newError("duplicate output filename: ", filename)
 		}
-		forwards := make([]map[string]interface{}, 0, len(device.Forwards))
-		seenListen := make(map[string]bool)
-		for _, f := range device.Forwards {
-			if !ValidateServiceName(f.Service) {
-				return nil, newError("invalid forward service: ", f.Service)
-			}
-			if f.Peer != "" && !ValidateName(f.Peer) {
-				return nil, newError("invalid forward peer: ", f.Peer)
-			}
-			if _, _, err := net.SplitHostPort(f.Listen); err != nil {
-				return nil, newError("invalid forward listen: ", f.Listen).Base(err)
-			}
-			if seenListen[f.Listen] {
-				return nil, newError("duplicate forward listen: ", f.Listen)
-			}
-			seenListen[f.Listen] = true
-			network := f.Network
-			if network == "" {
-				network = "tcp"
-			}
-			if network != "tcp" && network != "udp" {
-				return nil, newError("unsupported forward network: ", network)
-			}
-			item := map[string]interface{}{"name": f.Name, "service": f.Service, "listen": f.Listen, "network": network}
-			if f.Peer != "" {
-				item["peer"] = f.Peer
-			}
-			forwards = append(forwards, item)
-		}
-
-		outbound := map[string]interface{}{
-			"tag":      "tunnel-out",
-			"protocol": "vmess",
-			"settings": map[string]interface{}{
-				"vnext": []map[string]interface{}{{
-					"address": opts.Server,
-					"port":    opts.Port,
-					"users": []map[string]interface{}{{
-						"id":      opts.TunnelUUID,
-						"alterId": 0,
-					}},
-				}},
-			},
-			"streamSettings": map[string]interface{}{
-				"network":  "ws",
-				"security": "tls",
-				"tlsSettings": map[string]interface{}{
-					"serverName":    opts.Server,
-					"allowInsecure": false,
-				},
-				"wsSettings": map[string]interface{}{"path": opts.Path},
-			},
-			"mux": map[string]interface{}{"enabled": false},
-		}
+		usedFiles[filename] = true
 		deviceConfig := generatedConfig{
 			Log:       map[string]interface{}{"loglevel": "warning"},
-			Outbounds: []map[string]interface{}{outbound},
-			Tunnel: map[string]interface{}{
-				"role":     "client",
-				"pair":     token,
-				"outbound": "tunnel-out",
-				"expose":   expose,
-				"forwards": forwards,
-			},
+			Outbounds: []map[string]interface{}{buildOutbound(opts)},
+			Tunnel:    tunnelConfig,
 		}
 		data, err := json.MarshalIndent(deviceConfig, "", "  ")
 		if err != nil {
-			return nil, newError("failed to encode device config").Base(err)
+			return newError("failed to encode device config").Base(err)
 		}
-		files[fmt.Sprintf("%s-%s.json", device.PairID, device.NodeID)] = append(data, '\n')
+		files[filename] = append(data, '\n')
+		return nil
+	}
+
+	for _, name := range groupOrder {
+		seenListen := make(map[string]bool)
+		pairs := make([]map[string]interface{}, 0, len(groups[name]))
+		for _, device := range groups[name] {
+			entry, _, err := buildPairEntry(device, opts, seenTokens, seenListen)
+			if err != nil {
+				return nil, err
+			}
+			pairs = append(pairs, map[string]interface{}{
+				"pair":     entry.token,
+				"expose":   entry.expose,
+				"forwards": entry.forwards,
+			})
+		}
+		if err := writeConfig(name+".json", map[string]interface{}{
+			"role":     "client",
+			"outbound": "tunnel-out",
+			"pairs":    pairs,
+		}); err != nil {
+			return nil, err
+		}
+	}
+
+	for _, device := range standalone {
+		seenListen := make(map[string]bool)
+		entry, _, err := buildPairEntry(device, opts, seenTokens, seenListen)
+		if err != nil {
+			return nil, err
+		}
+		filename := device.PairID + "-" + device.NodeID + ".json"
+		if err := writeConfig(filename, map[string]interface{}{
+			"role":     "client",
+			"pair":     entry.token,
+			"outbound": "tunnel-out",
+			"expose":   entry.expose,
+			"forwards": entry.forwards,
+		}); err != nil {
+			return nil, err
+		}
 	}
 	return files, nil
 }
