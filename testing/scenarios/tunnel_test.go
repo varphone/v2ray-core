@@ -544,12 +544,13 @@ func TestTunnelMultiplePairsInOneClientProcess(t *testing.T) {
 					ForwardConnected bool   `json:"forwardConnected"`
 					TotalStreams     uint64 `json:"totalStreams"`
 					BytesDown        uint64 `json:"bytesDown"`
+					FirstByteSamples uint64 `json:"firstByteSamples"`
 				} `json:"pairs"`
 				Listeners []struct {
 					Listen string `json:"listen"`
 				} `json:"listeners"`
 			}
-			if json.Unmarshal(data, &status) == nil && status.Role == "client" && len(status.Pairs) == 2 && status.Pairs[0].ForwardConnected && status.Pairs[1].ForwardConnected && len(status.Listeners) == 2 && status.Pairs[0].TotalStreams >= 1 && status.Pairs[1].TotalStreams >= 1 && status.Pairs[0].BytesDown > 0 && status.Pairs[1].BytesDown > 0 {
+			if json.Unmarshal(data, &status) == nil && status.Role == "client" && len(status.Pairs) == 2 && status.Pairs[0].ForwardConnected && status.Pairs[1].ForwardConnected && len(status.Listeners) == 2 && status.Pairs[0].TotalStreams >= 1 && status.Pairs[1].TotalStreams >= 1 && status.Pairs[0].BytesDown > 0 && status.Pairs[1].BytesDown > 0 && status.Pairs[0].FirstByteSamples >= 1 && status.Pairs[1].FirstByteSamples >= 1 {
 				return
 			}
 		}

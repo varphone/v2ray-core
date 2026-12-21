@@ -32,10 +32,12 @@ func TestClientStatusSnapshotAndWrite(t *testing.T) {
 	client.recordClientError("forward", os.ErrNotExist)
 	client.beginStream()
 	client.addTraffic(12, 34)
+	client.recordFirstByte(12 * time.Millisecond)
 	client.endStream()
 	dir := t.TempDir()
 	statusFile := filepath.Join(dir, "status.json")
-	tunnelApp := &Tunnel{clients: []*tunnelClient{client}, statusFile: statusFile, statusStartedAt: time.Now()}
+	historyFile := filepath.Join(dir, "metrics.jsonl")
+	tunnelApp := &Tunnel{clients: []*tunnelClient{client}, statusFile: statusFile, metricsHistoryFile: historyFile, statusStartedAt: time.Now()}
 	tunnelApp.writeClientStatus()
 	data, err := os.ReadFile(statusFile)
 	if err != nil {
@@ -67,11 +69,21 @@ func TestClientStatusSnapshotAndWrite(t *testing.T) {
 	if pair.ActiveStreams != 0 || pair.TotalStreams != 1 || pair.BytesUp != 12 || pair.BytesDown != 34 || pair.LastStreamAt == "" {
 		t.Fatalf("unexpected traffic metrics: %+v", pair)
 	}
+	if pair.FirstByteSamples != 1 || pair.LastFirstByteMs != 12 || pair.AvgFirstByteMs != 12 {
+		t.Fatalf("unexpected latency metrics: %+v", pair)
+	}
 	eventData, err := os.ReadFile(eventFile)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(string(eventData), `"event":"client_error"`) || strings.Contains(string(eventData), token) {
 		t.Fatalf("unexpected event log: %s", eventData)
+	}
+	historyData, err := os.ReadFile(historyFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(historyData), `"role":"client"`) || !strings.Contains(string(historyData), `"totalStreams":1`) {
+		t.Fatalf("unexpected client metrics history: %s", historyData)
 	}
 }

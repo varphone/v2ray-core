@@ -29,10 +29,12 @@ type Tunnel struct {
 	server  *tunnelServer
 	clients []*tunnelClient
 
-	statusFile      string
-	statusStartedAt time.Time
-	statusStop      chan struct{}
-	statusDone      chan struct{}
+	statusFile         string
+	metricsHistoryFile string
+	lastHistory        time.Time
+	statusStartedAt    time.Time
+	statusStop         chan struct{}
+	statusDone         chan struct{}
 }
 
 func buildClientConfigs(config *Config) ([]*Config, error) {
@@ -89,6 +91,7 @@ func (t *Tunnel) Init(ctx context.Context, config *Config, om outbound.Manager) 
 		return nil
 	case "client":
 		t.statusFile = config.StatusFile
+		t.metricsHistoryFile = config.MetricsHistoryFile
 		configs, err := buildClientConfigs(config)
 		if err != nil {
 			return err
@@ -122,7 +125,7 @@ func (t *Tunnel) Start() error {
 			return err
 		}
 	}
-	if t.statusFile != "" {
+	if t.statusFile != "" || t.metricsHistoryFile != "" {
 		t.statusStartedAt = time.Now()
 		t.statusStop = make(chan struct{})
 		t.statusDone = make(chan struct{})

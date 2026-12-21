@@ -59,6 +59,9 @@ type tunnelClient struct {
 	bytesUp          uint64
 	bytesDown        uint64
 	lastStreamAt     time.Time
+	latencySamples   uint64
+	totalLatencyNs   uint64
+	lastLatencyNs    int64
 }
 
 func newTunnelClient(ctx context.Context, om outbound.Manager, config *Config) (*tunnelClient, error) {
@@ -370,13 +373,16 @@ func (c *tunnelClient) forwardLoop() {
 
 type meteredConn struct {
 	stdnet.Conn
-	client *tunnelClient
-	once   sync.Once
+	client    *tunnelClient
+	once      sync.Once
+	start     time.Time
+	firstByte sync.Once
 }
 
 func (c *meteredConn) Read(p []byte) (int, error) {
 	n, err := c.Conn.Read(p)
 	if n > 0 {
+		c.firstByte.Do(func() { c.client.recordFirstByte(time.Since(c.start)) })
 		c.client.addTraffic(0, uint64(n))
 	}
 	return n, err
@@ -421,7 +427,7 @@ func (c *tunnelClient) handleForwardConn(conn stdnet.Conn, entry forwardEntry) {
 		target = entry.peer + "." + entry.service
 	}
 	c.beginStream()
-	metered := &meteredConn{Conn: conn, client: c}
+	metered := &meteredConn{Conn: conn, client: c, start: time.Now()}
 	link := linkFromConn(metered)
 	ctx := session.ContextWithOutbound(c.ctx, &session.Outbound{
 		Target: net.TCPDestination(net.DomainAddress(target), 0),

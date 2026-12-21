@@ -17,13 +17,15 @@ import (
 const udpSessionIdle = 60 * time.Second
 
 type udpForwardSession struct {
-	client  *tunnelClient
-	conn    *stdnet.UDPConn
-	source  *stdnet.UDPAddr
-	entry   forwardEntry
-	ingress chan []byte
-	done    chan struct{}
-	once    sync.Once
+	client    *tunnelClient
+	conn      *stdnet.UDPConn
+	source    *stdnet.UDPAddr
+	entry     forwardEntry
+	ingress   chan []byte
+	done      chan struct{}
+	once      sync.Once
+	start     time.Time
+	firstByte sync.Once
 }
 
 func (s *udpForwardSession) close() {
@@ -102,6 +104,7 @@ func (s *udpForwardSession) run() {
 		return
 	}
 	s.client.beginStream()
+	s.start = time.Now()
 	defer s.client.endStream()
 	defer common.Close(toRemoteW)
 	defer common.Interrupt(fromRemoteR)
@@ -114,6 +117,7 @@ func (s *udpForwardSession) run() {
 			if err != nil {
 				return
 			}
+			s.firstByte.Do(func() { s.client.recordFirstByte(time.Since(s.start)) })
 			s.client.addTraffic(0, uint64(len(payload)))
 			_, _ = s.conn.WriteToUDP(payload, s.source)
 		}

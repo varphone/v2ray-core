@@ -54,6 +54,9 @@ type tunnelServer struct {
 	statusFile         string
 	aclFile            string
 	eventLogFile       string
+	metricsHistoryFile string
+	historyMu          sync.Mutex
+	lastHistory        time.Time
 
 	access          sync.Mutex
 	pairs           map[string]map[string]*serverNode
@@ -112,6 +115,7 @@ func newTunnelServer(ctx context.Context, om outbound.Manager, config *Config) (
 		statusFile:         config.StatusFile,
 		aclFile:            config.AclFile,
 		eventLogFile:       config.EventLogFile,
+		metricsHistoryFile: config.MetricsHistoryFile,
 		pairs:              make(map[string]map[string]*serverNode),
 		forwardChannels:    make(map[string]map[string][]*forwardChannel),
 		forwardStreams:     make(map[string]map[string]*atomic.Int32),
@@ -347,9 +351,6 @@ func (s *tunnelServer) recordServerError(pairID, nodeID, service, code, message 
 }
 
 func (s *tunnelServer) writeStatus() {
-	if s.statusFile == "" {
-		return
-	}
 	now := time.Now()
 	s.access.Lock()
 	pairs := len(s.pairs)
@@ -417,6 +418,17 @@ func (s *tunnelServer) writeStatus() {
 	}
 	if s.eventLogFile != "" {
 		status["eventLogFile"] = s.eventLogFile
+	}
+	if s.metricsHistoryFile != "" {
+		s.historyMu.Lock()
+		if s.lastHistory.IsZero() || now.Sub(s.lastHistory) >= time.Minute {
+			s.lastHistory = now
+			appendJSONLine(s.metricsHistoryFile, status)
+		}
+		s.historyMu.Unlock()
+	}
+	if s.statusFile == "" {
+		return
 	}
 	data, err := json.MarshalIndent(status, "", "  ")
 	if err != nil {

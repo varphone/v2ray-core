@@ -50,4 +50,5 @@ message Config {
   string acl_file = 13;
   repeated PairConfig pairs = 14;
   string event_log_file = 15;
+  string metrics_history_file = 16;
 }

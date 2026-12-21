@@ -44,6 +44,7 @@ type TunnelConfig struct {
 	ACLFile                   string                `json:"aclFile"`
 	Pairs                     []TunnelPairConfig    `json:"pairs"`
 	EventLogFile              string                `json:"eventLogFile"`
+	MetricsHistoryFile        string                `json:"metricsHistoryFile"`
 }
 
 func (c *TunnelConfig) Build() (proto.Message, error) {
@@ -60,6 +61,7 @@ func (c *TunnelConfig) Build() (proto.Message, error) {
 		StatusFile:                c.StatusFile,
 		AclFile:                   c.ACLFile,
 		EventLogFile:              c.EventLogFile,
+		MetricsHistoryFile:        c.MetricsHistoryFile,
 	}
 	for _, p := range c.Pairs {
 		pairConfig := &tunnel.PairConfig{Pair: p.Pair, Outbound: p.Outbound}

@@ -16,17 +16,26 @@ import (
 
 var CmdTunnelMCP = &base.Command{
 	CustomFlags: true,
-	UsageLine:   "{{.Exec}} tunnel-mcp",
+	UsageLine:   "{{.Exec}} tunnel-mcp [-ssh host] [-sudo] [-remote-binary path]",
 	Short:       "MCP stdio bridge for tunnel diagnostics and administration",
 	Long: `Serve a small Model Context Protocol (MCP) bridge over stdin/stdout.
 
 Tools expose tunnel status, diagnostics, revocation and ACL administration
 by invoking this same v2ray binary with its structured JSON commands. The
-bridge itself is local and stdio-only; remote devices need SSH or another
-authenticated transport. Admin tools can modify local files and may need
-root privileges. Pair tokens and auth keys are never printed by the tools.
+bridge itself is stdio-only. Use -ssh host to run the same JSON commands on a
+remote device through SSH (key authentication, BatchMode); add -sudo for
+privileged files and -remote-binary for the remote v2ray path. Admin tools
+modify files and may need root privileges. Pair tokens and auth keys are never
+printed by the tools; authKey verification is local-only and is rejected with
+-ssh. Remote commands are shell-quoted and passed as one SSH command.
 `,
 	Run: executeTunnelMCP,
+}
+
+var tunnelMCPRemote struct {
+	sshHost      string
+	remoteBinary string
+	sudo         bool
 }
 
 type tunnelMCPRequest struct {
@@ -49,6 +58,13 @@ type tunnelMCPResponse struct {
 }
 
 func executeTunnelMCP(cmd *base.Command, args []string) {
+	sshHost := cmd.Flag.String("ssh", "", "")
+	sudo := cmd.Flag.Bool("sudo", false, "")
+	remoteBinary := cmd.Flag.String("remote-binary", "/usr/local/v2ray/v2ray", "")
+	_ = cmd.Flag.Parse(args)
+	tunnelMCPRemote.sshHost = *sshHost
+	tunnelMCPRemote.sudo = *sudo
+	tunnelMCPRemote.remoteBinary = *remoteBinary
 	decoder := json.NewDecoder(os.Stdin)
 	encoder := json.NewEncoder(os.Stdout)
 	for {
@@ -268,29 +284,55 @@ func tunnelMCPCall(name string, arguments map[string]interface{}) map[string]int
 	default:
 		return tunnelMCPTextResult(fmt.Sprintf("unknown tool: %s", name), true)
 	}
-	executable, err := os.Executable()
-	if err != nil {
-		return tunnelMCPTextResult("failed to locate executable: "+err.Error(), true)
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	command := exec.CommandContext(ctx, executable, args...)
-	if authKeyEnv != "" {
-		command.Env = append(os.Environ(), "V2RAY_TUNNEL_AUTH_KEY="+authKeyEnv)
+	var command *exec.Cmd
+	if tunnelMCPRemote.sshHost != "" {
+		if authKeyEnv != "" {
+			return tunnelMCPTextResult("authKey is not supported with -ssh; use token verification on the remote side if needed", true)
+		}
+		remoteArgs := []string{}
+		if tunnelMCPRemote.sudo {
+			remoteArgs = append(remoteArgs, "sudo", "-n")
+		}
+		remoteArgs = append(remoteArgs, tunnelMCPRemote.remoteBinary)
+		remoteArgs = append(remoteArgs, args...)
+		command = exec.CommandContext(ctx, "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", tunnelMCPRemote.sshHost, tunnelMCPRemoteShellJoin(remoteArgs))
+	} else {
+		executable, err := os.Executable()
+		if err != nil {
+			return tunnelMCPTextResult("failed to locate executable: "+err.Error(), true)
+		}
+		command = exec.CommandContext(ctx, executable, args...)
+		if authKeyEnv != "" {
+			command.Env = append(os.Environ(), "V2RAY_TUNNEL_AUTH_KEY="+authKeyEnv)
+		}
 	}
 	var stdout, stderr bytes.Buffer
 	command.Stdout = &stdout
 	command.Stderr = &stderr
-	err = command.Run()
+	runErr := command.Run()
 	out := strings.TrimSpace(stdout.String())
 	if out == "" {
 		out = strings.TrimSpace(stderr.String())
 	}
-	if err != nil {
+	if runErr != nil {
 		if out == "" {
-			out = err.Error()
+			out = runErr.Error()
 		}
 		return tunnelMCPTextResult(out, true)
 	}
 	return tunnelMCPTextResult(out, false)
+}
+
+func tunnelMCPRemoteShellQuote(arg string) string {
+	return "'" + strings.ReplaceAll(arg, "'", "'\\''") + "'"
+}
+
+func tunnelMCPRemoteShellJoin(args []string) string {
+	quoted := make([]string, 0, len(args))
+	for _, arg := range args {
+		quoted = append(quoted, tunnelMCPRemoteShellQuote(arg))
+	}
+	return strings.Join(quoted, " ")
 }

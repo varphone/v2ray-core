@@ -41,17 +41,18 @@ type ConfigSpec struct {
 
 // ConfigGenerationOptions controls transport and token generation.
 type ConfigGenerationOptions struct {
-	AuthKey        []byte
-	TunnelUUID     string
-	Server         string
-	Port           int
-	Path           string
-	TTL            string
-	Now            time.Time
-	StatusFile     string
-	EventLogFile   string
-	ExistingTokens map[string]string
-	ExistingFiles  map[string][]byte
+	AuthKey            []byte
+	TunnelUUID         string
+	Server             string
+	Port               int
+	Path               string
+	TTL                string
+	Now                time.Time
+	StatusFile         string
+	EventLogFile       string
+	MetricsHistoryFile string
+	ExistingTokens     map[string]string
+	ExistingFiles      map[string][]byte
 }
 
 type generatedConfig struct {
@@ -92,11 +93,12 @@ type ManifestDevice struct {
 
 // Manifest is a secret-free summary of generated configurations.
 type Manifest struct {
-	Version      int              `json:"version"`
-	GeneratedAt  string           `json:"generatedAt"`
-	StatusFile   string           `json:"statusFile,omitempty"`
-	EventLogFile string           `json:"eventLogFile,omitempty"`
-	Devices      []ManifestDevice `json:"devices"`
+	Version            int              `json:"version"`
+	GeneratedAt        string           `json:"generatedAt"`
+	StatusFile         string           `json:"statusFile,omitempty"`
+	EventLogFile       string           `json:"eventLogFile,omitempty"`
+	MetricsHistoryFile string           `json:"metricsHistoryFile,omitempty"`
+	Devices            []ManifestDevice `json:"devices"`
 }
 
 // GeneratedFile is the per-file result of a generation run.
@@ -380,11 +382,12 @@ func GenerateConfigsDetailed(spec *ConfigSpec, opts ConfigGenerationOptions) (*G
 	result := &GenerationResult{
 		Files: files,
 		Manifest: Manifest{
-			Version:      1,
-			GeneratedAt:  opts.Now.UTC().Format(time.RFC3339),
-			StatusFile:   opts.StatusFile,
-			EventLogFile: opts.EventLogFile,
-			Devices:      make([]ManifestDevice, 0),
+			Version:            1,
+			GeneratedAt:        opts.Now.UTC().Format(time.RFC3339),
+			StatusFile:         opts.StatusFile,
+			EventLogFile:       opts.EventLogFile,
+			MetricsHistoryFile: opts.MetricsHistoryFile,
+			Devices:            make([]ManifestDevice, 0),
 		},
 		Devices: make([]GeneratedFile, 0),
 	}
@@ -450,6 +453,9 @@ func GenerateConfigsDetailed(spec *ConfigSpec, opts ConfigGenerationOptions) (*G
 		if opts.EventLogFile != "" {
 			tunnelConfig["eventLogFile"] = opts.EventLogFile
 		}
+		if opts.MetricsHistoryFile != "" {
+			tunnelConfig["metricsHistoryFile"] = opts.MetricsHistoryFile
+		}
 		if err := writeConfig(name, name+".json", tunnelConfig, pairsInfo, listeners); err != nil {
 			return nil, err
 		}
@@ -470,6 +476,9 @@ func GenerateConfigsDetailed(spec *ConfigSpec, opts ConfigGenerationOptions) (*G
 		}
 		if opts.EventLogFile != "" {
 			tunnelConfig["eventLogFile"] = opts.EventLogFile
+		}
+		if opts.MetricsHistoryFile != "" {
+			tunnelConfig["metricsHistoryFile"] = opts.MetricsHistoryFile
 		}
 		pairsInfo := []GeneratedPairInfo{{
 			PairID: device.PairID, NodeID: device.NodeID, ExpiresAt: formatTokenExpiry(entry.expiresAt), TokenReused: entry.tokenReused,

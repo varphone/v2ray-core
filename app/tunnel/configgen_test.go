@@ -172,8 +172,9 @@ func TestGenerateConfigsDetailedReconcile(t *testing.T) {
 	}}
 	opts := ConfigGenerationOptions{
 		AuthKey: key, TunnelUUID: "tunnel-uuid", Server: "example.com", Port: 443, Path: "/tunnel", TTL: "2h", Now: now,
-		StatusFile:   "/run/v2ray/tunnel-status.json",
-		EventLogFile: "/var/log/v2ray/tunnel-events.jsonl",
+		StatusFile:         "/run/v2ray/tunnel-status.json",
+		EventLogFile:       "/var/log/v2ray/tunnel-events.jsonl",
+		MetricsHistoryFile: "/var/log/v2ray/tunnel-metrics.jsonl",
 	}
 	first, err := GenerateConfigsDetailed(spec, opts)
 	if err != nil {
@@ -189,6 +190,9 @@ func TestGenerateConfigsDetailedReconcile(t *testing.T) {
 	}
 	if first.Manifest.EventLogFile != "/var/log/v2ray/tunnel-events.jsonl" {
 		t.Fatalf("manifest eventLogFile = %q", first.Manifest.EventLogFile)
+	}
+	if first.Manifest.MetricsHistoryFile != "/var/log/v2ray/tunnel-metrics.jsonl" {
+		t.Fatalf("manifest metricsHistoryFile = %q", first.Manifest.MetricsHistoryFile)
 	}
 	if first.Devices[0].Listeners[0].Description != "office shell" {
 		t.Fatalf("manifest listener description = %q", first.Devices[0].Listeners[0].Description)

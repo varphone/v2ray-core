@@ -251,6 +251,7 @@ type Config struct {
 	AclFile                   string                 `protobuf:"bytes,13,opt,name=acl_file,json=aclFile,proto3" json:"acl_file,omitempty"`
 	Pairs                     []*PairConfig          `protobuf:"bytes,14,rep,name=pairs,proto3" json:"pairs,omitempty"`
 	EventLogFile              string                 `protobuf:"bytes,15,opt,name=event_log_file,json=eventLogFile,proto3" json:"event_log_file,omitempty"`
+	MetricsHistoryFile        string                 `protobuf:"bytes,16,opt,name=metrics_history_file,json=metricsHistoryFile,proto3" json:"metrics_history_file,omitempty"`
 	unknownFields             protoimpl.UnknownFields
 	sizeCache                 protoimpl.SizeCache
 }
@@ -390,6 +391,13 @@ func (x *Config) GetEventLogFile() string {
 	return ""
 }
 
+func (x *Config) GetMetricsHistoryFile() string {
+	if x != nil {
+		return x.MetricsHistoryFile
+	}
+	return ""
+}
+
 var File_app_tunnel_config_proto protoreflect.FileDescriptor
 
 const file_app_tunnel_config_proto_rawDesc = "" +
@@ -411,7 +419,7 @@ const file_app_tunnel_config_proto_rawDesc = "" +
 	"\x04pair\x18\x01 \x01(\tR\x04pair\x12\x1a\n" +
 	"\boutbound\x18\x02 \x01(\tR\boutbound\x12;\n" +
 	"\x06expose\x18\x03 \x03(\v2#.v2ray.core.app.tunnel.ExposeConfigR\x06expose\x12@\n" +
-	"\bforwards\x18\x04 \x03(\v2$.v2ray.core.app.tunnel.ForwardConfigR\bforwards\"\xfe\x04\n" +
+	"\bforwards\x18\x04 \x03(\v2$.v2ray.core.app.tunnel.ForwardConfigR\bforwards\"\xb0\x05\n" +
 	"\x06Config\x12\x12\n" +
 	"\x04role\x18\x01 \x01(\tR\x04role\x12\x12\n" +
 	"\x04pair\x18\x02 \x01(\tR\x04pair\x12\x1a\n" +
@@ -429,7 +437,8 @@ const file_app_tunnel_config_proto_rawDesc = "" +
 	"statusFile\x12\x19\n" +
 	"\bacl_file\x18\r \x01(\tR\aaclFile\x127\n" +
 	"\x05pairs\x18\x0e \x03(\v2!.v2ray.core.app.tunnel.PairConfigR\x05pairs\x12$\n" +
-	"\x0eevent_log_file\x18\x0f \x01(\tR\feventLogFile:\x15\x82\xb5\x18\x11\n" +
+	"\x0eevent_log_file\x18\x0f \x01(\tR\feventLogFile\x120\n" +
+	"\x14metrics_history_file\x18\x10 \x01(\tR\x12metricsHistoryFile:\x15\x82\xb5\x18\x11\n" +
 	"\aservice\x12\x06tunnelB`\n" +
 	"\x19com.v2ray.core.app.tunnelP\x01Z)github.com/v2fly/v2ray-core/v5/app/tunnel\xaa\x02\x15V2Ray.Core.App.Tunnelb\x06proto3"
 

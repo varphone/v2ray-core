@@ -168,8 +168,9 @@ func TestServerRecentErrorsAndEventLog(t *testing.T) {
 	dir := t.TempDir()
 	statusFile := filepath.Join(dir, "status.json")
 	eventFile := filepath.Join(dir, "events.jsonl")
+	historyFile := filepath.Join(dir, "metrics.jsonl")
 	server := &tunnelServer{
-		statusFile: statusFile, eventLogFile: eventFile, startedAt: time.Now(),
+		statusFile: statusFile, eventLogFile: eventFile, metricsHistoryFile: historyFile, startedAt: time.Now(),
 		recentErrors: make([]TunnelError, 0),
 		revoked:      make(map[string]bool), acl: make(map[string]map[string]bool),
 		pairs: make(map[string]map[string]*serverNode), forwardChannels: make(map[string]map[string][]*forwardChannel),

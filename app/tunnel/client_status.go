@@ -35,6 +35,9 @@ type ClientPairStatus struct {
 	BytesUp          uint64          `json:"bytesUp"`
 	BytesDown        uint64          `json:"bytesDown"`
 	LastStreamAt     string          `json:"lastStreamAt,omitempty"`
+	FirstByteSamples uint64          `json:"firstByteSamples"`
+	LastFirstByteMs  float64         `json:"lastFirstByteMs,omitempty"`
+	AvgFirstByteMs   float64         `json:"avgFirstByteMs,omitempty"`
 	Expose           []ClientService `json:"expose"`
 }
 
@@ -121,6 +124,17 @@ func (c *tunnelClient) endStream() {
 	c.statusMu.Unlock()
 }
 
+func (c *tunnelClient) recordFirstByte(d time.Duration) {
+	if d < 0 {
+		d = 0
+	}
+	c.statusMu.Lock()
+	c.latencySamples++
+	c.totalLatencyNs += uint64(d.Nanoseconds())
+	c.lastLatencyNs = d.Nanoseconds()
+	c.statusMu.Unlock()
+}
+
 func (c *tunnelClient) addTraffic(up, down uint64) {
 	if up == 0 && down == 0 {
 		return
@@ -156,10 +170,18 @@ func (c *tunnelClient) snapshotStatus() ClientPairStatus {
 		TotalStreams:     c.totalStreams,
 		BytesUp:          c.bytesUp,
 		BytesDown:        c.bytesDown,
+		FirstByteSamples: c.latencySamples,
 	}
+	latencySamples := c.latencySamples
+	totalLatencyNs := c.totalLatencyNs
+	lastLatencyNs := c.lastLatencyNs
 	lastErrorAt := c.lastErrorAt
 	lastStreamAt := c.lastStreamAt
 	c.statusMu.Unlock()
+	if latencySamples > 0 {
+		status.LastFirstByteMs = float64(lastLatencyNs) / 1e6
+		status.AvgFirstByteMs = float64(totalLatencyNs) / float64(latencySamples) / 1e6
+	}
 	if !lastStreamAt.IsZero() {
 		status.LastStreamAt = lastStreamAt.UTC().Format(time.RFC3339)
 	}
@@ -187,9 +209,6 @@ func (c *tunnelClient) listenerStatuses() []ClientListener {
 }
 
 func (t *Tunnel) writeClientStatus() {
-	if t.statusFile == "" {
-		return
-	}
 	now := time.Now()
 	status := ClientStatus{
 		Version:   1,
@@ -202,6 +221,13 @@ func (t *Tunnel) writeClientStatus() {
 	for _, client := range t.clients {
 		status.Pairs = append(status.Pairs, client.snapshotStatus())
 		status.Listeners = append(status.Listeners, client.listenerStatuses()...)
+	}
+	if t.metricsHistoryFile != "" && (t.lastHistory.IsZero() || now.Sub(t.lastHistory) >= time.Minute) {
+		t.lastHistory = now
+		appendJSONLine(t.metricsHistoryFile, status)
+	}
+	if t.statusFile == "" {
+		return
 	}
 	data, err := json.MarshalIndent(status, "", "  ")
 	if err != nil {
