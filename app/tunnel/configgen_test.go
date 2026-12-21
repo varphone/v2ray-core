@@ -183,6 +183,9 @@ func TestGenerateConfigsDetailedReconcile(t *testing.T) {
 			t.Fatalf("first action = %s, want create", file.Action)
 		}
 	}
+	if first.Manifest.StatusFile != "/run/v2ray/tunnel-status.json" {
+		t.Fatalf("manifest statusFile = %q", first.Manifest.StatusFile)
+	}
 	if first.Devices[0].File != "gateway-a.json" || len(first.Devices[0].Pairs) != 2 {
 		t.Fatalf("unexpected devices: %+v", first.Devices)
 	}

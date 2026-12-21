@@ -91,6 +91,7 @@ type ManifestDevice struct {
 type Manifest struct {
 	Version     int              `json:"version"`
 	GeneratedAt string           `json:"generatedAt"`
+	StatusFile  string           `json:"statusFile,omitempty"`
 	Devices     []ManifestDevice `json:"devices"`
 }
 
@@ -373,6 +374,7 @@ func GenerateConfigsDetailed(spec *ConfigSpec, opts ConfigGenerationOptions) (*G
 		Manifest: Manifest{
 			Version:     1,
 			GeneratedAt: opts.Now.UTC().Format(time.RFC3339),
+			StatusFile:  opts.StatusFile,
 			Devices:     make([]ManifestDevice, 0),
 		},
 		Devices: make([]GeneratedFile, 0),
