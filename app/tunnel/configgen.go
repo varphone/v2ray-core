@@ -41,26 +41,27 @@ type ConfigSpec struct {
 
 // ConfigGenerationOptions controls transport and token generation.
 type ConfigGenerationOptions struct {
-	AuthKey                     []byte
-	TunnelUUID                  string
-	Server                      string
-	Port                        int
-	Path                        string
-	TTL                         string
-	Now                         time.Time
-	StatusFile                  string
-	EventLogFile                string
-	MetricsHistoryFile          string
-	EventLogRetentionDays       uint32
-	MetricsHistoryRetentionDays uint32
-	AlertWebhook                string
-	AlertMinIntervalSeconds     uint32
-	AlertWebhookSecret          string
-	AlertSilenceFile            string
-	AlertWebhookHeaders         map[string]string
-	AlertThreshold              uint32
-	ExistingTokens              map[string]string
-	ExistingFiles               map[string][]byte
+	AuthKey                       []byte
+	TunnelUUID                    string
+	Server                        string
+	Port                          int
+	Path                          string
+	TTL                           string
+	Now                           time.Time
+	StatusFile                    string
+	EventLogFile                  string
+	MetricsHistoryFile            string
+	EventLogRetentionDays         uint32
+	MetricsHistoryRetentionDays   uint32
+	AlertWebhook                  string
+	AlertMinIntervalSeconds       uint32
+	AlertWebhookSecret            string
+	AlertSilenceFile              string
+	AlertWebhookHeaders           map[string]string
+	AlertThreshold                uint32
+	AlertWebhookAllowInsecureHTTP bool
+	ExistingTokens                map[string]string
+	ExistingFiles                 map[string][]byte
 }
 
 type generatedConfig struct {
@@ -478,6 +479,9 @@ func GenerateConfigsDetailed(spec *ConfigSpec, opts ConfigGenerationOptions) (*G
 			if opts.AlertWebhookSecret != "" {
 				tunnelConfig["alertWebhookSecret"] = opts.AlertWebhookSecret
 			}
+			if opts.AlertWebhookAllowInsecureHTTP {
+				tunnelConfig["alertWebhookAllowInsecureHTTP"] = true
+			}
 		}
 		if opts.AlertSilenceFile != "" {
 			tunnelConfig["alertSilenceFile"] = opts.AlertSilenceFile
@@ -525,6 +529,9 @@ func GenerateConfigsDetailed(spec *ConfigSpec, opts ConfigGenerationOptions) (*G
 			}
 			if opts.AlertWebhookSecret != "" {
 				tunnelConfig["alertWebhookSecret"] = opts.AlertWebhookSecret
+			}
+			if opts.AlertWebhookAllowInsecureHTTP {
+				tunnelConfig["alertWebhookAllowInsecureHTTP"] = true
 			}
 		}
 		if opts.AlertSilenceFile != "" {

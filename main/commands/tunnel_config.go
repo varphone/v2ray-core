@@ -16,7 +16,7 @@ import (
 
 var CmdTunnelConfig = &base.Command{
 	CustomFlags: true,
-	UsageLine:   "{{.Exec}} tunnel-config [-spec file] [-out dir] [-auth-key key] [-tunnel-uuid uuid] [-server host] [-port 443] [-path /tunnel] [-ttl 8760h] [-status-file file] [-event-log-file file] [-metrics-history-file file] [-event-log-retention-days n] [-metrics-history-retention-days n] [-alert-webhook url] [-alert-min-interval-seconds n] [-alert-webhook-secret s] [-alert-silence-file file] [-alert-header name=value]... [-alert-threshold n] [-force] [-dry-run] [-reconcile] [-json]",
+	UsageLine:   "{{.Exec}} tunnel-config [-spec file] [-out dir] [-auth-key key] [-tunnel-uuid uuid] [-server host] [-port 443] [-path /tunnel] [-ttl 8760h] [-status-file file] [-event-log-file file] [-metrics-history-file file] [-event-log-retention-days n] [-metrics-history-retention-days n] [-alert-webhook url] [-alert-min-interval-seconds n] [-alert-webhook-secret s] [-alert-silence-file file] [-alert-header name=value]... [-alert-threshold n] [-alert-webhook-allow-insecure-http] [-force] [-dry-run] [-reconcile] [-json]",
 	Short:       "generate batch tunnel client configurations",
 	Long: `Generate one ready-to-use client configuration per device from a JSON spec.
 
@@ -81,6 +81,7 @@ func executeTunnelConfig(cmd *base.Command, args []string) {
 	alertHeaders := &tunnelAlertHeaderFlag{values: make(map[string]string)}
 	cmd.Flag.Var(alertHeaders, "alert-header", "")
 	alertThreshold := cmd.Flag.Int("alert-threshold", 1, "")
+	alertWebhookAllowInsecureHTTP := cmd.Flag.Bool("alert-webhook-allow-insecure-http", false, "")
 	force := cmd.Flag.Bool("force", false, "")
 	dryRun := cmd.Flag.Bool("dry-run", false, "")
 	reconcile := cmd.Flag.Bool("reconcile", false, "")
@@ -153,25 +154,26 @@ func executeTunnelConfig(cmd *base.Command, args []string) {
 	}
 
 	result, err := tunnel.GenerateConfigsDetailed(&spec, tunnel.ConfigGenerationOptions{
-		AuthKey:                     key,
-		TunnelUUID:                  tunnelUUID,
-		Server:                      *server,
-		Port:                        *port,
-		Path:                        *path,
-		TTL:                         *ttl,
-		StatusFile:                  *statusFile,
-		EventLogFile:                *eventLogFile,
-		MetricsHistoryFile:          *metricsHistoryFile,
-		EventLogRetentionDays:       uint32(*eventLogRetentionDays),
-		MetricsHistoryRetentionDays: uint32(*metricsHistoryRetentionDays),
-		AlertWebhook:                *alertWebhook,
-		AlertMinIntervalSeconds:     uint32(*alertMinIntervalSeconds),
-		AlertWebhookSecret:          *alertWebhookSecret,
-		AlertSilenceFile:            *alertSilenceFile,
-		AlertWebhookHeaders:         alertHeaders.values,
-		AlertThreshold:              uint32(*alertThreshold),
-		ExistingTokens:              existingTokens,
-		ExistingFiles:               existingFiles,
+		AuthKey:                       key,
+		TunnelUUID:                    tunnelUUID,
+		Server:                        *server,
+		Port:                          *port,
+		Path:                          *path,
+		TTL:                           *ttl,
+		StatusFile:                    *statusFile,
+		EventLogFile:                  *eventLogFile,
+		MetricsHistoryFile:            *metricsHistoryFile,
+		EventLogRetentionDays:         uint32(*eventLogRetentionDays),
+		MetricsHistoryRetentionDays:   uint32(*metricsHistoryRetentionDays),
+		AlertWebhook:                  *alertWebhook,
+		AlertMinIntervalSeconds:       uint32(*alertMinIntervalSeconds),
+		AlertWebhookSecret:            *alertWebhookSecret,
+		AlertSilenceFile:              *alertSilenceFile,
+		AlertWebhookHeaders:           alertHeaders.values,
+		AlertThreshold:                uint32(*alertThreshold),
+		AlertWebhookAllowInsecureHTTP: *alertWebhookAllowInsecureHTTP,
+		ExistingTokens:                existingTokens,
+		ExistingFiles:                 existingFiles,
 	})
 	if err != nil {
 		fail("%s", err)

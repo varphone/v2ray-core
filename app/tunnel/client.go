@@ -78,7 +78,7 @@ func newTunnelClient(ctx context.Context, om outbound.Manager, config *Config) (
 		return nil, newError("tunnel client must configure expose or forwards")
 	}
 
-	alerts, err := newAlertManager(config.AlertWebhook, config.AlertMinIntervalSeconds, config.AlertWebhookSecret, config.AlertSilenceFile, config.AlertWebhookHeaders, config.AlertThreshold)
+	alerts, err := newAlertManager(config.AlertWebhook, config.AlertMinIntervalSeconds, config.AlertWebhookSecret, config.AlertSilenceFile, config.AlertWebhookHeaders, config.AlertThreshold, config.AlertWebhookAllowInsecureHttp)
 	if err != nil {
 		return nil, err
 	}

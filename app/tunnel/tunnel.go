@@ -73,18 +73,19 @@ func buildClientConfigs(config *Config) ([]*Config, error) {
 			seenListen[forward.Listen] = true
 		}
 		configs = append(configs, &Config{
-			Role:                    "client",
-			Pair:                    pairConfig.Pair,
-			Outbound:                outbound,
-			Expose:                  pairConfig.Expose,
-			Forwards:                pairConfig.Forwards,
-			EventLogFile:            config.EventLogFile,
-			AlertWebhook:            config.AlertWebhook,
-			AlertMinIntervalSeconds: config.AlertMinIntervalSeconds,
-			AlertWebhookSecret:      config.AlertWebhookSecret,
-			AlertSilenceFile:        config.AlertSilenceFile,
-			AlertWebhookHeaders:     config.AlertWebhookHeaders,
-			AlertThreshold:          config.AlertThreshold,
+			Role:                          "client",
+			Pair:                          pairConfig.Pair,
+			Outbound:                      outbound,
+			Expose:                        pairConfig.Expose,
+			Forwards:                      pairConfig.Forwards,
+			EventLogFile:                  config.EventLogFile,
+			AlertWebhook:                  config.AlertWebhook,
+			AlertMinIntervalSeconds:       config.AlertMinIntervalSeconds,
+			AlertWebhookSecret:            config.AlertWebhookSecret,
+			AlertSilenceFile:              config.AlertSilenceFile,
+			AlertWebhookHeaders:           config.AlertWebhookHeaders,
+			AlertThreshold:                config.AlertThreshold,
+			AlertWebhookAllowInsecureHttp: config.AlertWebhookAllowInsecureHttp,
 		})
 	}
 	return configs, nil

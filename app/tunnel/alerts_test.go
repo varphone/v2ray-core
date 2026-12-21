@@ -48,16 +48,16 @@ func TestAlertManagerNotifyThrottle(t *testing.T) {
 }
 
 func TestNewAlertManagerValidation(t *testing.T) {
-	if manager, err := newAlertManager("", 0, "", "", nil, 0); err != nil || manager != nil {
+	if manager, err := newAlertManager("", 0, "", "", nil, 0, false); err != nil || manager != nil {
 		t.Fatalf("empty webhook: %v %v", manager, err)
 	}
-	if _, err := newAlertManager("not-a-url", 60, "", "", nil, 0); err == nil {
+	if _, err := newAlertManager("not-a-url", 60, "", "", nil, 0, false); err == nil {
 		t.Fatal("invalid webhook URL was accepted")
 	}
-	if _, err := newAlertManager("ftp://example.com/hook", 60, "", "", nil, 0); err == nil {
+	if _, err := newAlertManager("ftp://example.com/hook", 60, "", "", nil, 0, false); err == nil {
 		t.Fatal("non-http webhook URL was accepted")
 	}
-	if manager, err := newAlertManager("https://example.com/hook", 0, "", "", nil, 0); err != nil || manager == nil || manager.minInterval != time.Minute {
+	if manager, err := newAlertManager("https://example.com/hook", 0, "", "", nil, 0, false); err != nil || manager == nil || manager.minInterval != time.Minute {
 		t.Fatalf("default interval: %+v %v", manager, err)
 	}
 }
@@ -163,10 +163,22 @@ func TestAlertThresholdAndHeaders(t *testing.T) {
 }
 
 func TestAlertManagerRejectsInvalidHeaders(t *testing.T) {
-	if _, err := newAlertManager("https://example.com/hook", 60, "", "", map[string]string{"Bad:Name": "value"}, 0); err == nil {
+	if _, err := newAlertManager("https://example.com/hook", 60, "", "", map[string]string{"Bad:Name": "value"}, 0, false); err == nil {
 		t.Fatal("invalid header name was accepted")
 	}
-	if _, err := newAlertManager("https://example.com/hook", 60, "", "", map[string]string{"X-Test": "line\nvalue"}, 0); err == nil {
+	if _, err := newAlertManager("https://example.com/hook", 60, "", "", map[string]string{"X-Test": "line\nvalue"}, 0, false); err == nil {
 		t.Fatal("newline header value was accepted")
+	}
+}
+
+func TestAlertWebhookHTTPSEnforcement(t *testing.T) {
+	if _, err := newAlertManager("http://example.com/hook", 60, "", "", nil, 0, false); err == nil {
+		t.Fatal("plaintext HTTP webhook accepted without explicit opt-in")
+	}
+	if manager, err := newAlertManager("http://example.com/hook", 60, "", "", nil, 0, true); err != nil || manager == nil {
+		t.Fatalf("explicit HTTP opt-in rejected: %+v %v", manager, err)
+	}
+	if manager, err := newAlertManager("https://example.com/hook", 60, "", "", nil, 0, false); err != nil || manager == nil {
+		t.Fatalf("HTTPS webhook rejected: %+v %v", manager, err)
 	}
 }

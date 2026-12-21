@@ -235,36 +235,37 @@ func (x *PairConfig) GetForwards() []*ForwardConfig {
 }
 
 type Config struct {
-	state                       protoimpl.MessageState `protogen:"open.v1"`
-	Role                        string                 `protobuf:"bytes,1,opt,name=role,proto3" json:"role,omitempty"`
-	Pair                        string                 `protobuf:"bytes,2,opt,name=pair,proto3" json:"pair,omitempty"`
-	Outbound                    string                 `protobuf:"bytes,3,opt,name=outbound,proto3" json:"outbound,omitempty"`
-	Expose                      []*ExposeConfig        `protobuf:"bytes,4,rep,name=expose,proto3" json:"expose,omitempty"`
-	Forwards                    []*ForwardConfig       `protobuf:"bytes,5,rep,name=forwards,proto3" json:"forwards,omitempty"`
-	AuthKey                     string                 `protobuf:"bytes,6,opt,name=auth_key,json=authKey,proto3" json:"auth_key,omitempty"`
-	MaxPairs                    uint32                 `protobuf:"varint,7,opt,name=max_pairs,json=maxPairs,proto3" json:"max_pairs,omitempty"`
-	MaxNodesPerPair             uint32                 `protobuf:"varint,8,opt,name=max_nodes_per_pair,json=maxNodesPerPair,proto3" json:"max_nodes_per_pair,omitempty"`
-	MaxStreamsPerNode           uint32                 `protobuf:"varint,9,opt,name=max_streams_per_node,json=maxStreamsPerNode,proto3" json:"max_streams_per_node,omitempty"`
-	MaxForwardChannelsPerNode   uint32                 `protobuf:"varint,10,opt,name=max_forward_channels_per_node,json=maxForwardChannelsPerNode,proto3" json:"max_forward_channels_per_node,omitempty"`
-	RevocationFile              string                 `protobuf:"bytes,11,opt,name=revocation_file,json=revocationFile,proto3" json:"revocation_file,omitempty"`
-	StatusFile                  string                 `protobuf:"bytes,12,opt,name=status_file,json=statusFile,proto3" json:"status_file,omitempty"`
-	AclFile                     string                 `protobuf:"bytes,13,opt,name=acl_file,json=aclFile,proto3" json:"acl_file,omitempty"`
-	Pairs                       []*PairConfig          `protobuf:"bytes,14,rep,name=pairs,proto3" json:"pairs,omitempty"`
-	EventLogFile                string                 `protobuf:"bytes,15,opt,name=event_log_file,json=eventLogFile,proto3" json:"event_log_file,omitempty"`
-	MetricsHistoryFile          string                 `protobuf:"bytes,16,opt,name=metrics_history_file,json=metricsHistoryFile,proto3" json:"metrics_history_file,omitempty"`
-	EventLogRetentionDays       uint32                 `protobuf:"varint,17,opt,name=event_log_retention_days,json=eventLogRetentionDays,proto3" json:"event_log_retention_days,omitempty"`
-	MetricsHistoryRetentionDays uint32                 `protobuf:"varint,18,opt,name=metrics_history_retention_days,json=metricsHistoryRetentionDays,proto3" json:"metrics_history_retention_days,omitempty"`
-	AlertWebhook                string                 `protobuf:"bytes,19,opt,name=alert_webhook,json=alertWebhook,proto3" json:"alert_webhook,omitempty"`
-	AlertMinIntervalSeconds     uint32                 `protobuf:"varint,20,opt,name=alert_min_interval_seconds,json=alertMinIntervalSeconds,proto3" json:"alert_min_interval_seconds,omitempty"`
-	AlertWebhookSecret          string                 `protobuf:"bytes,21,opt,name=alert_webhook_secret,json=alertWebhookSecret,proto3" json:"alert_webhook_secret,omitempty"`
-	AlertSilenceFile            string                 `protobuf:"bytes,22,opt,name=alert_silence_file,json=alertSilenceFile,proto3" json:"alert_silence_file,omitempty"`
-	AlertWebhookHeaders         map[string]string      `protobuf:"bytes,23,rep,name=alert_webhook_headers,json=alertWebhookHeaders,proto3" json:"alert_webhook_headers,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	AlertThreshold              uint32                 `protobuf:"varint,24,opt,name=alert_threshold,json=alertThreshold,proto3" json:"alert_threshold,omitempty"`
-	AuthKeyPrevious             []string               `protobuf:"bytes,25,rep,name=auth_key_previous,json=authKeyPrevious,proto3" json:"auth_key_previous,omitempty"`
-	AuthKeyFile                 string                 `protobuf:"bytes,26,opt,name=auth_key_file,json=authKeyFile,proto3" json:"auth_key_file,omitempty"`
-	AuthKeyPreviousFile         string                 `protobuf:"bytes,27,opt,name=auth_key_previous_file,json=authKeyPreviousFile,proto3" json:"auth_key_previous_file,omitempty"`
-	unknownFields               protoimpl.UnknownFields
-	sizeCache                   protoimpl.SizeCache
+	state                         protoimpl.MessageState `protogen:"open.v1"`
+	Role                          string                 `protobuf:"bytes,1,opt,name=role,proto3" json:"role,omitempty"`
+	Pair                          string                 `protobuf:"bytes,2,opt,name=pair,proto3" json:"pair,omitempty"`
+	Outbound                      string                 `protobuf:"bytes,3,opt,name=outbound,proto3" json:"outbound,omitempty"`
+	Expose                        []*ExposeConfig        `protobuf:"bytes,4,rep,name=expose,proto3" json:"expose,omitempty"`
+	Forwards                      []*ForwardConfig       `protobuf:"bytes,5,rep,name=forwards,proto3" json:"forwards,omitempty"`
+	AuthKey                       string                 `protobuf:"bytes,6,opt,name=auth_key,json=authKey,proto3" json:"auth_key,omitempty"`
+	MaxPairs                      uint32                 `protobuf:"varint,7,opt,name=max_pairs,json=maxPairs,proto3" json:"max_pairs,omitempty"`
+	MaxNodesPerPair               uint32                 `protobuf:"varint,8,opt,name=max_nodes_per_pair,json=maxNodesPerPair,proto3" json:"max_nodes_per_pair,omitempty"`
+	MaxStreamsPerNode             uint32                 `protobuf:"varint,9,opt,name=max_streams_per_node,json=maxStreamsPerNode,proto3" json:"max_streams_per_node,omitempty"`
+	MaxForwardChannelsPerNode     uint32                 `protobuf:"varint,10,opt,name=max_forward_channels_per_node,json=maxForwardChannelsPerNode,proto3" json:"max_forward_channels_per_node,omitempty"`
+	RevocationFile                string                 `protobuf:"bytes,11,opt,name=revocation_file,json=revocationFile,proto3" json:"revocation_file,omitempty"`
+	StatusFile                    string                 `protobuf:"bytes,12,opt,name=status_file,json=statusFile,proto3" json:"status_file,omitempty"`
+	AclFile                       string                 `protobuf:"bytes,13,opt,name=acl_file,json=aclFile,proto3" json:"acl_file,omitempty"`
+	Pairs                         []*PairConfig          `protobuf:"bytes,14,rep,name=pairs,proto3" json:"pairs,omitempty"`
+	EventLogFile                  string                 `protobuf:"bytes,15,opt,name=event_log_file,json=eventLogFile,proto3" json:"event_log_file,omitempty"`
+	MetricsHistoryFile            string                 `protobuf:"bytes,16,opt,name=metrics_history_file,json=metricsHistoryFile,proto3" json:"metrics_history_file,omitempty"`
+	EventLogRetentionDays         uint32                 `protobuf:"varint,17,opt,name=event_log_retention_days,json=eventLogRetentionDays,proto3" json:"event_log_retention_days,omitempty"`
+	MetricsHistoryRetentionDays   uint32                 `protobuf:"varint,18,opt,name=metrics_history_retention_days,json=metricsHistoryRetentionDays,proto3" json:"metrics_history_retention_days,omitempty"`
+	AlertWebhook                  string                 `protobuf:"bytes,19,opt,name=alert_webhook,json=alertWebhook,proto3" json:"alert_webhook,omitempty"`
+	AlertMinIntervalSeconds       uint32                 `protobuf:"varint,20,opt,name=alert_min_interval_seconds,json=alertMinIntervalSeconds,proto3" json:"alert_min_interval_seconds,omitempty"`
+	AlertWebhookSecret            string                 `protobuf:"bytes,21,opt,name=alert_webhook_secret,json=alertWebhookSecret,proto3" json:"alert_webhook_secret,omitempty"`
+	AlertSilenceFile              string                 `protobuf:"bytes,22,opt,name=alert_silence_file,json=alertSilenceFile,proto3" json:"alert_silence_file,omitempty"`
+	AlertWebhookHeaders           map[string]string      `protobuf:"bytes,23,rep,name=alert_webhook_headers,json=alertWebhookHeaders,proto3" json:"alert_webhook_headers,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	AlertThreshold                uint32                 `protobuf:"varint,24,opt,name=alert_threshold,json=alertThreshold,proto3" json:"alert_threshold,omitempty"`
+	AuthKeyPrevious               []string               `protobuf:"bytes,25,rep,name=auth_key_previous,json=authKeyPrevious,proto3" json:"auth_key_previous,omitempty"`
+	AuthKeyFile                   string                 `protobuf:"bytes,26,opt,name=auth_key_file,json=authKeyFile,proto3" json:"auth_key_file,omitempty"`
+	AuthKeyPreviousFile           string                 `protobuf:"bytes,27,opt,name=auth_key_previous_file,json=authKeyPreviousFile,proto3" json:"auth_key_previous_file,omitempty"`
+	AlertWebhookAllowInsecureHttp bool                   `protobuf:"varint,28,opt,name=alert_webhook_allow_insecure_http,json=alertWebhookAllowInsecureHttp,proto3" json:"alert_webhook_allow_insecure_http,omitempty"`
+	unknownFields                 protoimpl.UnknownFields
+	sizeCache                     protoimpl.SizeCache
 }
 
 func (x *Config) Reset() {
@@ -486,6 +487,13 @@ func (x *Config) GetAuthKeyPreviousFile() string {
 	return ""
 }
 
+func (x *Config) GetAlertWebhookAllowInsecureHttp() bool {
+	if x != nil {
+		return x.AlertWebhookAllowInsecureHttp
+	}
+	return false
+}
+
 var File_app_tunnel_config_proto protoreflect.FileDescriptor
 
 const file_app_tunnel_config_proto_rawDesc = "" +
@@ -507,8 +515,7 @@ const file_app_tunnel_config_proto_rawDesc = "" +
 	"\x04pair\x18\x01 \x01(\tR\x04pair\x12\x1a\n" +
 	"\boutbound\x18\x02 \x01(\tR\boutbound\x12;\n" +
 	"\x06expose\x18\x03 \x03(\v2#.v2ray.core.app.tunnel.ExposeConfigR\x06expose\x12@\n" +
-	"\bforwards\x18\x04 \x03(\v2$.v2ray.core.app.tunnel.ForwardConfigR\bforwards\"\xd2\n" +
-	"\n" +
+	"\bforwards\x18\x04 \x03(\v2$.v2ray.core.app.tunnel.ForwardConfigR\bforwards\"\x9c\v\n" +
 	"\x06Config\x12\x12\n" +
 	"\x04role\x18\x01 \x01(\tR\x04role\x12\x12\n" +
 	"\x04pair\x18\x02 \x01(\tR\x04pair\x12\x1a\n" +
@@ -538,7 +545,8 @@ const file_app_tunnel_config_proto_rawDesc = "" +
 	"\x0falert_threshold\x18\x18 \x01(\rR\x0ealertThreshold\x12*\n" +
 	"\x11auth_key_previous\x18\x19 \x03(\tR\x0fauthKeyPrevious\x12\"\n" +
 	"\rauth_key_file\x18\x1a \x01(\tR\vauthKeyFile\x123\n" +
-	"\x16auth_key_previous_file\x18\x1b \x01(\tR\x13authKeyPreviousFile\x1aF\n" +
+	"\x16auth_key_previous_file\x18\x1b \x01(\tR\x13authKeyPreviousFile\x12H\n" +
+	"!alert_webhook_allow_insecure_http\x18\x1c \x01(\bR\x1dalertWebhookAllowInsecureHttp\x1aF\n" +
 	"\x18AlertWebhookHeadersEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01:\x15\x82\xb5\x18\x11\n" +

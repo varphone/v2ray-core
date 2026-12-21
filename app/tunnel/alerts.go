@@ -45,7 +45,7 @@ type alertManager struct {
 	counts map[string]int
 }
 
-func newAlertManager(webhook string, minIntervalSeconds uint32, secret, silenceFile string, headers map[string]string, threshold uint32) (*alertManager, error) {
+func newAlertManager(webhook string, minIntervalSeconds uint32, secret, silenceFile string, headers map[string]string, threshold uint32, allowInsecureHTTP bool) (*alertManager, error) {
 	if webhook == "" {
 		return nil, nil
 	}
@@ -57,6 +57,9 @@ func newAlertManager(webhook string, minIntervalSeconds uint32, secret, silenceF
 	parsed, err := url.Parse(webhook)
 	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
 		return nil, newError("invalid tunnel alertWebhook URL")
+	}
+	if parsed.Scheme == "http" && !allowInsecureHTTP {
+		return nil, newError("tunnel alertWebhook must use https; set alertWebhookAllowInsecureHTTP to allow http")
 	}
 	if minIntervalSeconds == 0 {
 		minIntervalSeconds = 60

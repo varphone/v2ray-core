@@ -270,6 +270,47 @@ func doctorTunnelConfig(path string, cfg *v4.TunnelConfig, outbounds []struct {
 		}
 	}
 
+	if cfg.AlertSilenceFile != "" {
+		data, err := os.ReadFile(cfg.AlertSilenceFile)
+		if err != nil {
+			add("alert-silence", "warning", "silence file not readable: "+err.Error())
+		} else {
+			active, expired, invalid := 0, 0, 0
+			for _, line := range strings.Split(string(data), "\n") {
+				line = strings.TrimSpace(line)
+				if line == "" || strings.HasPrefix(line, "#") {
+					continue
+				}
+				fields := strings.Fields(line)
+				if len(fields) < 4 {
+					invalid++
+					continue
+				}
+				validName := func(value string) bool { return value == "*" || tunnel.ValidateName(value) }
+				if !validName(fields[0]) || !validName(fields[1]) || !validName(fields[2]) || fields[3] == "" {
+					invalid++
+					continue
+				}
+				if len(fields) >= 5 {
+					until, err := time.Parse(time.RFC3339, fields[4])
+					if err != nil {
+						invalid++
+						continue
+					}
+					if !now.Before(until) {
+						expired++
+						continue
+					}
+				}
+				active++
+			}
+			if invalid > 0 {
+				add("alert-silence", "warning", fmt.Sprintf("%d active, %d expired, %d invalid rule(s)", active, expired, invalid))
+			} else {
+				add("alert-silence", "ok", fmt.Sprintf("%d active, %d expired rule(s)", active, expired))
+			}
+		}
+	}
 	statusFile := statusFileFlag
 	if statusFile == "" {
 		statusFile = cfg.StatusFile

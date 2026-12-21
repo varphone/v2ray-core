@@ -62,4 +62,5 @@ message Config {
   repeated string auth_key_previous = 25;
   string auth_key_file = 26;
   string auth_key_previous_file = 27;
+  bool alert_webhook_allow_insecure_http = 28;
 }
