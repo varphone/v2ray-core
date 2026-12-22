@@ -158,14 +158,15 @@ func (c *connection) Write(b []byte) (int, error) {
 	if c.shouldWait {
 		var err error
 		c.conn, err = c.dialer.Dial(b)
-		c.finishedDial()
 		if err != nil {
+			c.finishedDial()
 			return 0, newError("Unable to proceed with delayed write").Base(err)
 		}
 		c.remoteAddr = c.conn.RemoteAddr()
 		c.shouldWait = false
 		c.markActivity()
 		c.startHeartbeat()
+		c.finishedDial()
 		return len(b), nil
 	}
 	if err := c.conn.WriteMessage(websocket.BinaryMessage, b); err != nil {
@@ -233,6 +234,15 @@ func (c *connection) startHeartbeat() {
 		idle = websocketPingIdle
 	}
 	c.heartbeatOnce.Do(func() {
+		pong := make(chan struct{}, 1)
+		c.conn.SetPongHandler(func(string) error {
+			c.markActivity()
+			select {
+			case pong <- struct{}{}:
+			default:
+			}
+			return nil
+		})
 		go func() {
 			ticker := time.NewTicker(interval)
 			defer ticker.Stop()
@@ -244,15 +254,60 @@ func (c *connection) startHeartbeat() {
 					if c.idleFor() < idle {
 						continue
 					}
-					// WriteControl is safe to call concurrently with data writes.
-					// If the write path is busy, skip this tick and retry later.
-					if err := c.conn.WriteControl(websocket.PingMessage, nil, time.Now().Add(timeout)); err == nil {
-						c.markActivity()
+					// Discard any pong left over from an earlier heartbeat; only
+					// a pong arriving after this ping proves the path is alive.
+					select {
+					case <-pong:
+					default:
+					}
+					if err := c.conn.WriteControl(websocket.PingMessage, nil, time.Now().Add(timeout)); err != nil {
+						newError("failed to send websocket ping").Base(err).AtWarning().WriteToLog()
+						c.forceClose()
+						return
+					}
+					timer := time.NewTimer(timeout)
+					select {
+					case <-pong:
+						if !timer.Stop() {
+							select {
+							case <-timer.C:
+							default:
+							}
+						}
+					case <-timer.C:
+						// Prefer a pong that raced with the timer.
+						select {
+						case <-pong:
+							continue
+						default:
+						}
+						newError("websocket ping timeout").AtWarning().WriteToLog()
+						c.forceClose()
+						return
+					case <-c.closed:
+						if !timer.Stop() {
+							select {
+							case <-timer.C:
+							default:
+							}
+						}
+						return
 					}
 				}
 			}
 		}()
 	})
+}
+
+// forceClose tears down the underlying connection without waiting for a
+// graceful WebSocket close. It is used when a heartbeat detects a dead path.
+func (c *connection) forceClose() {
+	c.closeOnce.Do(func() {
+		close(c.closed)
+	})
+	if c.conn != nil {
+		_ = c.conn.Close()
+	}
 }
 
 func (c *connection) Close() error {
